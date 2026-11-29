@@ -41,7 +41,10 @@ export function serializeSourceDocument(document: SourceDocument, text: string):
   }
   const encoded = new TextEncoder().encode(text);
   if (document.encoding === 'UTF-8 BOM') {
-    return new Uint8Array([0xef, 0xbb, 0xbf, ...encoded]);
+    const bytes = new Uint8Array(encoded.length + 3);
+    bytes.set([0xef, 0xbb, 0xbf], 0);
+    bytes.set(encoded, 3);
+    return bytes;
   }
   return encoded;
 }

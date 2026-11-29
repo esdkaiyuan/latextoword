@@ -28,11 +28,26 @@ function createLocalOcr(app, workerPath) {
     });
     worker = child;
     startup = new Promise((resolve, reject) => {
+      let settled = false;
+      const settle = (handler, value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        handler(value);
+      };
+      const timer = setTimeout(() => {
+        // 超时后必须结束并丢弃这个 worker；否则 worker 引用和已拒绝的 startup
+        // 会一直保留，后续每次识别都立即失败，直到重启应用。
+        if (worker === child) { worker = null; startup = null; }
+        child.kill();
+        settle(reject, new Error('本地 OCR worker 启动超时'));
+      }, 30_000);
+      timer.unref();
       const output = readline.createInterface({ input: child.stdout });
       output.on('line', (line) => {
         let message;
         try { message = JSON.parse(line); } catch { return; }
-        if (message.type === 'ready') resolve(child);
+        if (message.type === 'ready') settle(resolve, child);
         if (message.type === 'progress') emitProgress(activeProgress, message);
         if (message.type === 'result' || message.type === 'error') {
           const task = pending.get(message.id);
@@ -43,15 +58,14 @@ function createLocalOcr(app, workerPath) {
         }
       });
       child.stderr.on('data', () => emitProgress(activeProgress, { stage: '下载或载入本地 OCR 模型', percent: 0 }));
-      child.once('error', reject);
+      child.once('error', (error) => settle(reject, error));
       child.once('close', (code) => {
         if (worker === child) { worker = null; startup = null; }
         const reason = new Error(`本地 OCR worker 已退出（${code ?? '未知错误'}）`);
-        reject(reason);
+        settle(reject, reason);
         for (const task of pending.values()) task.reject(reason);
         pending.clear();
       });
-      setTimeout(() => reject(new Error('本地 OCR worker 启动超时')), 30_000).unref();
     });
     return startup;
   }

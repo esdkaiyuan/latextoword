@@ -157,7 +157,10 @@ function convert(node: XmlNode): string {
     case 'mfenced': {
       const open = FENCES[node.attributes.open ?? '('] ?? (node.attributes.open && node.attributes.open !== '.' ? escapeText(node.attributes.open) : '');
       const close = FENCES[node.attributes.close ?? ')'] ?? (node.attributes.close && node.attributes.close !== '.' ? escapeText(node.attributes.close) : '');
-      const separator = (node.attributes.separators ?? ',')[0] ?? ',';
+      // separators 属性缺省才是逗号；空串在 MathML 规范中表示「无分隔符」，
+      // 用 ?? ',' 会把 '' 也变成逗号，静默改变公式语义。
+      const raw = node.attributes.separators;
+      const separator = raw === undefined ? ',' : raw;
       const content = elements(node).map(convert).join(escapeText(separator));
       return `\\left${open || '.'}${content}\\right${close || '.'}`;
     }

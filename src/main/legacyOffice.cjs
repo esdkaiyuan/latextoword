@@ -21,16 +21,29 @@ function runConversion(executable, args, cwd) {
   return new Promise((resolve, reject) => {
     const child = spawn(executable, args, { cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     let output = '';
+    let timedOut = false;
     child.stdout.on('data', (part) => { output = `${output}${part}`.slice(-4000); });
     child.stderr.on('data', (part) => { output = `${output}${part}`.slice(-4000); });
-    const timer = setTimeout(() => child.kill(), 120_000);
+    const timer = setTimeout(() => { timedOut = true; killTree(child); }, 120_000);
     child.once('error', (error) => { clearTimeout(timer); reject(error); });
     child.once('close', (code) => {
       clearTimeout(timer);
-      if (code === 0) resolve(output);
-      else reject(new Error(`LibreOffice 转换失败（${code ?? '超时'}）${output ? `：${output.trim()}` : ''}`));
+      if (timedOut) reject(new Error(`LibreOffice 转换超时（120 秒）${output ? `：${output.trim()}` : ''}`));
+      else if (code === 0) resolve(output);
+      else reject(new Error(`LibreOffice 转换失败（${code ?? '未知错误'}）${output ? `：${output.trim()}` : ''}`));
     });
   });
+}
+
+/**
+ * soffice 是启动器，真正干活的是 soffice.bin 孙进程。
+ * 只 kill 父进程会让孙进程继续占用临时目录，导致下面的 fs.rm 在 Windows 上失败并泄漏目录。
+ */
+function killTree(child) {
+  if (process.platform === 'win32' && child.pid) {
+    try { spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }); return; } catch { /* 回退 */ }
+  }
+  try { child.kill('SIGKILL'); } catch { /* 已退出 */ }
 }
 
 async function convertLegacyOffice(name, inputBytes) {
@@ -51,7 +64,8 @@ async function convertLegacyOffice(name, inputBytes) {
     if (!result.length || result.length > 100 * 1024 * 1024) throw new Error('LibreOffice 输出文件为空或超过 100 MB');
     return { name: `${path.basename(name, extension)}${outputExtension}`, bytes: new Uint8Array(result) };
   } finally {
-    await fs.rm(directory, { recursive: true, force: true });
+    // 清理失败（Windows 上文件仍被占用）不能覆盖真正的转换错误，这里降级为重试一次再放弃
+    await fs.rm(directory, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 }).catch(() => undefined);
   }
 }
 

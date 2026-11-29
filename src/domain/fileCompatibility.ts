@@ -77,10 +77,6 @@ function formatForExtension(extension: string): FileFormatInfo | undefined {
   return FILE_FORMATS.find((format) => format.extensions.includes(extension));
 }
 
-export function formatInfoForName(name: string): FileFormatInfo | undefined {
-  return formatForExtension(extensionFor(name));
-}
-
 export function detectFileFormat(name: string, mime: string, bytes: Uint8Array): FileFormatDetection {
   const extension = extensionFor(name);
   const byExtension = formatForExtension(extension);
@@ -111,8 +107,4 @@ export function isOnlineOcrSupported(name: string): boolean {
   const extension = extensionFor(name);
   if (/\.(png|jpe?g|tiff?|bmp|webp)$/i.test(extension)) return true;
   return /\.(pdf|doc|docx|pptx|odt|epub)$/i.test(extension);
-}
-
-export function supportedImportExtensions(): string[] {
-  return FILE_FORMATS.flatMap((format) => format.extensions);
 }

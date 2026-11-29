@@ -1,4 +1,5 @@
 import MarkdownIt from 'markdown-it';
+import { escapeHtml } from './entities';
 import katex from 'katex';
 import texmath from 'markdown-it-texmath';
 import { rtfToText } from './documentImport';
@@ -29,9 +30,7 @@ function renderPlainText(source: string): string {
   return source.split(/\n{2,}/).map((paragraph) => `<p>${escapeHtml(paragraph).replace(/\n/g, '<br>')}</p>`).join('');
 }
 
-function escapeHtml(source: string): string {
-  return source.replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character] ?? character);
-}
+
 
 export function renderSourcePreview(format: string, source: string): string {
   if (format === 'html') return sanitizeRichDocumentHtml(source);

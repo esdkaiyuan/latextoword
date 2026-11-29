@@ -1,4 +1,5 @@
 import type { PdfAnnotation } from './pdfAnnotations';
+import type { RichDocumentFormula } from './richDocument';
 import type { SourceDocument } from './sourceDocument';
 
 type SessionBase = {
@@ -22,6 +23,7 @@ export type RichTextSession = SessionBase & {
   mode: 'rich-text';
   format: string;
   html: string;
+  formulas: RichDocumentFormula[];
 };
 
 export type PdfSession = SessionBase & {
@@ -38,3 +40,11 @@ export type ReadonlySession = SessionBase & {
 };
 
 export type DocumentSession = SourceSession | RichTextSession | PdfSession | ReadonlySession;
+
+/**
+ * 当前会话之外，OCR 副本还会把原 PDF 会话保留在内存中。
+ * 任一保留会话有未保存更改，都必须按未保存工作处理，避免关闭/换文档时静默丢弃批注。
+ */
+export function hasUnsavedDocumentWork(...sessions: Array<{ dirty: boolean } | null | undefined>): boolean {
+  return sessions.some((session) => Boolean(session?.dirty));
+}

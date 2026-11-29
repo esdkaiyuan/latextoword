@@ -4,6 +4,16 @@ const { spawn, spawnSync } = require('node:child_process');
 const crypto = require('node:crypto');
 const { unzipSync } = require('fflate');
 
+// uv 官方包解压后约 30 MB，留出余量后设 200 MB 上限，防止 zip 炸弹把内存打满
+const MAX_UNPACKED_BYTES = 200 * 1024 * 1024;
+
+/** 归档条目路径安全校验：拒绝绝对路径、Windows 盘符与 `..` 穿越。 */
+function isSafeArchivePath(name) {
+  const normalized = String(name).replace(/\\/g, '/');
+  if (normalized.startsWith('/') || /^[a-zA-Z]:/.test(normalized)) return false;
+  return !normalized.split('/').includes('..');
+}
+
 function platformAsset() {
   const cpu = process.arch === 'arm64' ? 'aarch64' : 'x86_64';
   if (process.platform === 'win32') return `uv-${cpu}-pc-windows-msvc.zip`;
@@ -44,7 +54,15 @@ async function downloadUv(root, onProgress) {
   const archivePath = path.join(root, assetName);
   const bytes = await downloadVerified(asset, archivePath, onProgress);
   if (assetName.endsWith('.zip')) {
+    // 与 tar 分支同等对待：解压前统一校验条目路径，并对解压总量设限，
+    // 避免被篡改的归档借 unzipSync 一次性展开超大内容把进程撑爆。
     const files = unzipSync(new Uint8Array(bytes));
+    let expanded = 0;
+    for (const [name, content] of Object.entries(files)) {
+      if (!isSafeArchivePath(name)) throw new Error('uv 压缩包包含不安全路径，已中止安装');
+      expanded += content.length;
+      if (expanded > MAX_UNPACKED_BYTES) throw new Error('uv 压缩包解压后体积异常，已中止安装');
+    }
     const executable = Object.entries(files).find(([name]) => /(^|\/)uv\.exe$/i.test(name))?.[1];
     if (!executable) throw new Error('uv 压缩包中未找到可执行文件');
     const output = path.join(root, 'uv.exe');
@@ -52,7 +70,7 @@ async function downloadUv(root, onProgress) {
     return output;
   }
   const list = spawnSync('tar', ['-tzf', archivePath], { encoding: 'utf8', windowsHide: true });
-  if (list.status !== 0 || list.stdout.split(/\r?\n/).some((name) => name.startsWith('/') || name.split('/').includes('..'))) {
+  if (list.status !== 0 || list.stdout.split(/\r?\n/).some((name) => name && !isSafeArchivePath(name))) {
     throw new Error('uv 压缩包包含无效路径，已中止安装');
   }
   const extractDir = path.join(root, 'extract');
@@ -64,19 +82,42 @@ async function downloadUv(root, onProgress) {
   return executable;
 }
 
-function run(executable, args, options, onProgress) {
+/**
+ * 运行外部命令。
+ * 必须带超时：uv/pip 在网络受阻时会静默挂死，ensureRuntime 的 promise 永不 settle，
+ * 界面上的「正在准备 OCR 环境」会一直转圈且无法取消。
+ */
+function run(executable, args, options, onProgress, timeoutMs = 20 * 60_000) {
   return new Promise((resolve, reject) => {
     const child = spawn(executable, args, { cwd: options.cwd, env: options.env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     let output = '';
+    let timedOut = false;
     const collect = (chunk) => {
       output = `${output}${chunk.toString()}`.slice(-8000);
       onProgress?.({ stage: '安装离线 OCR 运行环境', percent: null });
     };
+    const timer = setTimeout(() => {
+      timedOut = true;
+      killTree(child);
+    }, timeoutMs);
     child.stdout.on('data', collect);
     child.stderr.on('data', collect);
-    child.once('error', reject);
-    child.once('close', (code) => code === 0 ? resolve(output) : reject(new Error(`离线 OCR 环境安装失败（${code}）：${output.slice(-900)}`)));
+    child.once('error', (error) => { clearTimeout(timer); reject(error); });
+    child.once('close', (code) => {
+      clearTimeout(timer);
+      if (timedOut) reject(new Error(`离线 OCR 环境安装超时（超过 ${Math.round(timeoutMs / 60_000)} 分钟）${output ? `：${output.slice(-600)}` : ''}`));
+      else if (code === 0) resolve(output);
+      else reject(new Error(`离线 OCR 环境安装失败（${code}）：${output.slice(-900)}`));
+    });
   });
+}
+
+/** Windows 上 uv/pip 会派生子进程，只 kill 父进程会留下孤儿继续占用文件。 */
+function killTree(child) {
+  if (process.platform === 'win32' && child.pid) {
+    try { spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }); return; } catch { /* 回退到普通 kill */ }
+  }
+  try { child.kill('SIGKILL'); } catch { /* 进程可能已退出 */ }
 }
 
 function runtimePaths(app) {
@@ -112,7 +153,8 @@ async function ensureRuntime(app, requirementsPath, onProgress = () => undefined
   const paths = runtimePaths(app);
   try {
     await fs.access(paths.python);
-    await run(paths.python, ['-c', 'import pix2text'], { cwd: paths.root, env: await environment(paths.root) });
+    // 探测调用给短超时：只是在问「装好了吗」，不该让用户等 20 分钟
+    await run(paths.python, ['-c', 'import pix2text'], { cwd: paths.root, env: await environment(paths.root) }, undefined, 60_000);
     return paths;
   } catch { /* Setup resumes from cached uv/Python/packages below. */ }
 
@@ -127,7 +169,7 @@ async function ensureRuntime(app, requirementsPath, onProgress = () => undefined
   await run(uv, ['pip', 'install', '--python', paths.python, '--index-url', 'https://download.pytorch.org/whl/cpu', '--extra-index-url', 'https://pypi.org/simple', 'torch', 'torchvision'], { cwd: paths.root, env }, onProgress);
   onProgress({ stage: '安装 Pix2Text', percent: 65 });
   await run(uv, ['pip', 'install', '--python', paths.python, '--index-url', 'https://pypi.org/simple', '-r', requirementsPath], { cwd: paths.root, env }, onProgress);
-  await run(paths.python, ['-c', 'import pix2text'], { cwd: paths.root, env });
+  await run(paths.python, ['-c', 'import pix2text'], { cwd: paths.root, env }, undefined, 120_000);
   onProgress({ stage: '离线 OCR 运行环境已准备好', percent: 100 });
   return paths;
 }

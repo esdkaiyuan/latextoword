@@ -11,6 +11,7 @@ export type ViewerFile = {
   mime?: string;
   data?: string;
   text?: string;
+  textEncoding?: string;
   truncated?: boolean;
 };
 
@@ -43,6 +44,8 @@ export default function FileViewer({ files, index, onIndexChange, onClose, onImp
   useEffect(() => setZoom(1), [index]);
 
   const importable = canImportFormulas(kind) && file.encoding !== 'binary' && file.encoding !== 'too-large';
+  // PDF / 办公文档以 base64 传输，没有可复制的文本全文；只在文本预览下提供复制。
+  const copyable = importable && file.encoding === 'text';
 
   function body() {
     if (file.encoding === 'binary') return <div className="viewer-empty">此文件无法直接预览；可以尝试提取公式或使用系统程序打开。</div>;
@@ -66,7 +69,7 @@ export default function FileViewer({ files, index, onIndexChange, onClose, onImp
         <div className="viewer-header">
           <span className="viewer-kind">{KIND_LABEL[kind] ?? '文件'}</span>
           <span className="viewer-name" title={file.path}>{file.name}</span>
-          <span className="viewer-size">{formatFileSize(file.size)}</span>
+          <span className="viewer-size">{formatFileSize(file.size)}{file.encoding === 'text' && file.textEncoding ? ` · ${file.textEncoding}` : ''}</span>
           {files.length > 1 && (
             <span className="viewer-nav">
               <Button size="small" appearance="subtle" icon={<ChevronLeft size={14} />} disabled={index === 0} onClick={() => onIndexChange(index - 1)} aria-label="上一个文件" />
@@ -90,7 +93,7 @@ export default function FileViewer({ files, index, onIndexChange, onClose, onImp
 
         <div className="viewer-actions">
           {importable && <Button size="small" appearance="primary" icon={<Sigma size={14} />} onClick={() => onImport(file)}>导入此文件的公式</Button>}
-          {importable && <Button size="small" appearance="subtle" icon={<ClipboardCopy size={14} />} onClick={() => onCopy(file)}>复制全文</Button>}
+          {copyable && <Button size="small" appearance="subtle" icon={<ClipboardCopy size={14} />} onClick={() => onCopy(file)}>复制全文</Button>}
           <Button size="small" appearance="subtle" icon={<ExternalLink size={14} />} onClick={() => onOpenExternal(file.path)}>用系统程序打开</Button>
           <Button size="small" appearance="subtle" icon={<FolderOpen size={14} />} onClick={() => onShowInFolder(file.path)}>显示所在文件夹</Button>
           <span className="viewer-path" title={file.path}>{file.path}</span>

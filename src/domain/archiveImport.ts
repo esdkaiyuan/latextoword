@@ -7,6 +7,16 @@ const MAX_ARCHIVE_ENTRIES = 10_000;
 const XML_ENTRY = /\.(xml|xhtml|html|opf|rels)$/i;
 const IMAGE_ENTRY = /\.(png|jpe?g|tiff?|bmp|webp)$/i;
 
+/**
+ * 归档条目路径安全校验：拒绝绝对路径、Windows 盘符与 `..` 穿越。
+ * 只在提取前统一校验一次，避免边解边判导致部分条目已开始分配内存才失败。
+ */
+function isSafeEntryPath(name: string): boolean {
+  const normalized = name.replace(/\\/g, '/');
+  if (normalized.startsWith('/') || /^[a-zA-Z]:/.test(normalized)) return false;
+  return !normalized.split('/').includes('..');
+}
+
 async function readSelectedEntries(bytes: Uint8Array, filter: RegExp, maxEntryBytes: number, maxTotalBytes: number): Promise<Map<string, Uint8Array>> {
   if (bytes.length > MAX_ARCHIVE_BYTES) throw new Error('压缩文档超过 100 MB，无法安全解析');
   return new Promise((resolve, reject) => {
@@ -34,8 +44,9 @@ async function readSelectedEntries(bytes: Uint8Array, filter: RegExp, maxEntryBy
     archive.onfile = (file) => {
       entryCount += 1;
       if (entryCount > MAX_ARCHIVE_ENTRIES) return fail('压缩文档包含过多条目');
+      // 所有条目都要过路径校验：不安全的条目即使不匹配 filter 也不应被静默放行
+      if (!isSafeEntryPath(file.name)) return fail('压缩文档包含不安全路径');
       if (!filter.test(file.name)) return;
-      if (file.name.startsWith('/') || file.name.includes('..\\') || file.name.split('/').includes('..')) return fail('压缩文档包含不安全路径');
       if ((file.originalSize ?? 0) > maxEntryBytes) return fail('文档部件超过单项安全限制');
       activeFiles += 1;
       const chunks: Uint8Array[] = [];

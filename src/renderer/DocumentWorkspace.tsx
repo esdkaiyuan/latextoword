@@ -1,4 +1,5 @@
 import { lazy, Suspense } from 'react';
+import { hasUnsavedDocumentWork } from '../domain/documentSession';
 import { useDocumentWorkspace } from './useDocumentWorkspace';
 import SourceDocumentEditor from './SourceDocumentEditor';
 import DocumentPreview from './DocumentPreview';
@@ -35,10 +36,11 @@ export default function DocumentWorkspace({ active, onDirtyChange, onExtractForm
   const actions = useDocumentWorkspace({ active, onDirtyChange, onExtractFormulas });
   const session = actions.session;
   const canSave = Boolean(session && session.mode !== 'readonly');
+  const unsaved = hasUnsavedDocumentWork(session, actions.previousSession);
   return (
     <div className="document-workspace">
       <header className="document-workspace-header">
-        <div className="document-workspace-title"><div><strong>{session?.name ?? '文档工作区'}</strong>{session?.dirty && <span className="document-unsaved-dot" title="未保存更改" />}</div><small>{session ? `${session.format.toUpperCase()} · ${session.path ?? '新建副本'}${session.dirty ? ' · 未保存' : ''}` : '整份文档编辑、预览与格式适配'}</small></div>
+        <div className="document-workspace-title"><div><strong>{session?.name ?? '文档工作区'}</strong>{unsaved && <span className="document-unsaved-dot" title="未保存更改" />}</div><small>{session ? `${session.format.toUpperCase()} · ${session.path ?? '新建副本'}${unsaved ? ' · 未保存' : ''}` : '整份文档编辑、预览与格式适配'}</small></div>
         <WorkspaceActions onOpen={() => { void actions.openDocument(); }} onSave={() => { void actions.saveDocument(); }} onSaveAs={() => { void actions.saveAs(); }} onExtract={() => { void actions.extractFormulas(); }} onReturn={actions.restorePreviousDocument} canReturn={actions.previousSession?.mode === 'pdf-annotation'} busy={actions.busy} canSave={canSave} />
       </header>
       {session?.warnings.length ? <div className="document-warnings"><strong>格式提示</strong><span>{session.warnings.slice(0, 3).join('；')}</span></div> : null}

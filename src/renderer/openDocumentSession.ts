@@ -27,7 +27,7 @@ async function createRichSession(file: OpenedDocumentFile, format: string, base:
   }
   if (format === 'docm') warnings.push('宏、修订记录、复杂版式和嵌入对象不会写入新 DOCX');
   const imported = await importRichDocument(bytes);
-  return { ...base, mode: 'rich-text', format, html: imported.html, originalBytes: bytes, warnings: [...warnings, ...imported.warnings] };
+  return { ...base, mode: 'rich-text', format, html: imported.html, formulas: imported.formulas, originalBytes: bytes, warnings: [...warnings, ...imported.warnings] };
 }
 
 async function createReadonlySession(file: OpenedDocumentFile, format: string, base: SessionBase): Promise<DocumentSession> {

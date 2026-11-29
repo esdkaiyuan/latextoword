@@ -55,8 +55,14 @@ export async function extractImportedFile(file: ImportFileEntry, mode: ImportMod
         warnings.push('文档含嵌入图片，需桌面本地 OCR 才能检查图片公式');
         break;
       }
-      const recognized = await recognizeOffline(image.name, 'image', image.bytes);
-      if (recognized.trim()) text += `\n\n${recognized}`;
+      // 单张嵌入图片识别失败不应让整份文档的正文与公式一起失败。
+      try {
+        const recognized = await recognizeOffline(image.name, 'image', image.bytes);
+        if (recognized.trim()) text += `\n\n${recognized}`;
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : '未知错误';
+        warnings.push(`内嵌图片 ${image.name} 识别失败，已跳过：${reason}`);
+      }
     }
     if (detection.format === 'pdf' && (mode === 'offline' || parsed.ocrPages.length > 0)) {
       if (!recognizeOffline) throw new Error('桌面模式下才能自动下载离线 OCR 模型');

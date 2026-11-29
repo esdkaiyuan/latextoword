@@ -19,6 +19,13 @@ describe('batch math import', () => {
     expect(result.items.map((item) => item.latex)).toEqual(['kept']);
   });
 
+  it('keeps scanning for formulas after an escaped dollar sign', () => {
+    const result = scanMathSource('价格 \\$5，公式 $x^2$', 'markdown');
+
+    expect(result.items.map((item) => item.latex)).toEqual(['x^2']);
+    expect(result.warnings).toHaveLength(0);
+  });
+
   it('reports unmatched delimiters without discarding valid formulas', () => {
     const result = scanMathSource('$ok$ and $broken', 'text');
 

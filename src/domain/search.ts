@@ -20,23 +20,24 @@ export type SearchSources = {
 
 const KIND_WEIGHT: Record<SearchKind, number> = { project: 9, library: 6, template: 4, symbol: 2 };
 
-/** 位置越靠前得分越高；未命中返回 -1。 */
-function matchScore(haystack: string, needle: string): number {
-  if (!needle) return 50;
-  const index = haystack.toLowerCase().indexOf(needle.toLowerCase());
+/** 位置越靠前得分越高；未命中返回 -1。needle 需预先小写化，避免在每个字段上重复分配。 */
+function matchScore(haystack: string, lowerNeedle: string): number {
+  if (!lowerNeedle) return 50;
+  const index = haystack.toLowerCase().indexOf(lowerNeedle);
   if (index < 0) return -1;
   return index === 0 ? 100 : Math.max(10, 70 - index);
 }
 
 /** 一段文本里取最高分，用于「名称或 LaTeX 任一命中即可」。 */
-function bestScore(fields: string[], needle: string): number {
+function bestScore(fields: string[], lowerNeedle: string): number {
   let best = -1;
-  for (const field of fields) best = Math.max(best, matchScore(field, needle));
+  for (const field of fields) best = Math.max(best, matchScore(field, lowerNeedle));
   return best;
 }
 
 export function searchEverything(query: string, sources: SearchSources, limit = 24): SearchHit[] {
-  const needle = query.trim();
+  // needle 只小写化一次：数据源含项目全部公式 + 内置模板 + 符号，逐字段重复转换会产生大量无谓分配
+  const needle = query.trim().toLowerCase();
   const hits: SearchHit[] = [];
 
   for (const formula of sources.project) {

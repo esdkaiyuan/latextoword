@@ -27,6 +27,7 @@ declare global {
           mime?: string;
           data?: string;
           text?: string;
+          textEncoding?: string;
           truncated?: boolean;
         }>;
         openExternal(filePath: string): Promise<string>;
@@ -37,7 +38,11 @@ declare global {
         save(payload: { path: string; bytes: Uint8Array }): Promise<{ path: string; name: string }>;
         saveAs(payload: { defaultName: string; mode: 'source' | 'rich-text' | 'pdf-annotation'; bytes: Uint8Array }): Promise<{ path: string; name: string } | null>;
         convertToDocx(payload: { name: string; bytes: Uint8Array }): Promise<{ name: string; bytes: Uint8Array }>;
-        exportDocx(payload: { title: string; html: string }): Promise<Uint8Array>;
+        exportDocx(payload: {
+          title: string;
+          html: string;
+          formulas?: Array<{ marker: string; omml: string; latex: string }>;
+        }): Promise<Uint8Array>;
       };
       ocr: {
         mathpixStatus(): Promise<{ configured: boolean }>;

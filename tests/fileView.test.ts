@@ -9,6 +9,8 @@ describe('file kind detection', () => {
     expect(fileKindForName('chart.PNG')).toBe('image');
     expect(fileKindForName('doc.pdf')).toBe('pdf');
     expect(fileKindForName('Makefile')).toBe('text');
+    expect(fileKindForName('refs.bib')).toBe('text');
+    expect(fileKindForName('preamble.sty')).toBe('text');
     expect(fileKindForName('setup.exe')).toBe('binary');
   });
 

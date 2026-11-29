@@ -73,6 +73,20 @@ describe('workbench shell', () => {
     await waitFor(() => expect(screen.getByText(/导入完成：新增 1 条，重复跳过 2 条/)).toBeInTheDocument(), { timeout: 3000 });
   });
 
+  it('discards a preview draft when another formula is selected', () => {
+    const { container } = render(<App />);
+    fireEvent.click(screen.getByText('编辑预览'));
+    const draft = screen.getByLabelText('右侧预览 LaTeX 编辑器');
+    fireEvent.change(draft, { target: { value: '\\alpha' } });
+
+    const list = container.querySelector('.project-formula-list') as HTMLElement;
+    fireEvent.click(within(list).getByText('欧拉恒等式'));
+
+    // 切换公式应退出预览编辑，不能把上一条公式的草稿写进新公式
+    expect(screen.queryByLabelText('右侧预览 LaTeX 编辑器')).not.toBeInTheDocument();
+    expect(screen.getByText('编辑预览')).toBeInTheDocument();
+  });
+
   it('reorders project formulas by dragging', () => {
     const { container } = render(<App />);
     const list = container.querySelector('.project-formula-list') as HTMLElement;

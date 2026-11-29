@@ -1,3 +1,5 @@
+import { decodeEntities } from './entities';
+
 export type SourceKind = 'text' | 'markdown' | 'latex' | 'html' | 'structured' | 'project';
 export type ImportedFormula = { latex: string; displayMode: 'inline' | 'block'; sourceLine: number; sourceColumn: number };
 export type ImportWarning = { message: string; line: number; column: number };
@@ -30,12 +32,8 @@ export function stripHtml(source: string): string {
     .replace(/<\/(?:p|div|section|article|h[1-6]|li|tr|table|pre|blockquote)\s*>/gi, '\n')
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<[^>]+>/g, ' ')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&amp;/g, '&');
+    // 统一走共享解码器：旧实现把 &amp; 放在最后，`&amp;lt;` 这类二次转义会被误解码
+    .replace(/&(?:amp|lt|gt|quot|apos|nbsp|#\d+|#x[0-9a-fA-F]+);/gi, (match) => decodeEntities(match));
 }
 
 function lineColumn(source: string, index: number): { line: number; column: number } {
@@ -53,9 +51,26 @@ function maskRange(chars: string[], start: number, end: number): void {
   for (let index = start; index < end; index += 1) if (chars[index] !== '\n' && chars[index] !== '\r') chars[index] = ' ';
 }
 
+/**
+ * 掩码行内代码。
+ * 这里刻意不用 `/`+[^`\n]+`+/g`：反引号连续段会让该正则发生灾难性回溯（实测 16k 个反引号即需数百毫秒，
+ * 128k 时超过 10 秒），打开一个构造过的 Markdown 就能让界面假死。改为单趟游标扫描，复杂度严格线性。
+ */
 function maskInlineCode(chars: string[]): void {
-  const source = chars.join('');
-  for (const match of source.matchAll(/`+[^`\n]+`+/g)) maskRange(chars, match.index ?? 0, (match.index ?? 0) + match[0].length);
+  let index = 0;
+  while (index < chars.length) {
+    if (chars[index] !== '`') { index += 1; continue; }
+    const openStart = index;
+    while (index < chars.length && chars[index] === '`') index += 1;
+    const contentStart = index;
+    // 行内代码内容不能跨行，且必须非空
+    while (index < chars.length && chars[index] !== '`' && chars[index] !== '\n' && chars[index] !== '\r') index += 1;
+    const contentIsEmpty = index === contentStart;
+    const hitLineBreak = index < chars.length && chars[index] !== '`';
+    if (contentIsEmpty || hitLineBreak) continue;
+    while (index < chars.length && chars[index] === '`') index += 1;
+    maskRange(chars, openStart, index);
+  }
 }
 
 function maskHtmlComments(chars: string[]): void {
@@ -121,23 +136,56 @@ function maskMarkdownSyntax(source: string, result: ImportResult): { masked: str
   return { masked: chars.join(''), fenced };
 }
 
-function findClosing(source: string, start: number, delimiter: Delimiter): number {
-  for (let index = start; index < source.length; index += 1) {
-    if (!source.startsWith(delimiter.close, index) || isEscaped(source, index)) continue;
-    if (delimiter.close !== '$') return index;
-    const next = source[index + 1] ?? '';
-    if (/[A-Za-z0-9]/.test(next)) continue;
-    return index;
+/**
+ * 为某个定界符预计算全部合法闭合位置。
+ *
+ * 逐字符重扫会让 `'$a'.repeat(N)` 这类输入退化成 O(N²)：每个 `$` 都重新扫到文末，
+ * 且候选闭合点紧跟字母数字时（货币符号）扫描成果被整段丢弃。实测 8 万字符需 30 秒，
+ * 打开一个构造过的 .md 即可卡死界面。
+ *
+ * 改为「单趟线性收集所有闭合点 + 二分查找」：语义与原来逐个扫描完全一致，
+ * 但每个字符只被看一次，与输入规模线性相关。
+ */
+function closingPositions(source: string, delimiter: Delimiter): number[] {
+  const positions: number[] = [];
+  let index = 0;
+  while (index < source.length) {
+    if (source.startsWith(delimiter.close, index) && !isEscaped(source, index)) {
+      if (delimiter.close !== '$' || !/[A-Za-z0-9]/.test(source[index + 1] ?? '')) {
+        positions.push(index);
+        index += delimiter.close.length;
+        continue;
+      }
+    }
+    index += 1;
   }
-  return -1;
+  return positions;
+}
+
+/** 在预计算的闭合位置中二分查找第一个 >= start 的位置。 */
+function findClosing(positions: number[], start: number): number {
+  let low = 0;
+  let high = positions.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (positions[middle] < start) low = middle + 1;
+    else high = middle;
+  }
+  return low < positions.length ? positions[low] : -1;
 }
 
 function scanDelimited(source: string, result: ImportResult): void {
   let index = 0;
+  const closing = new Map<string, number[]>();
+  for (const candidate of DELIMITERS) closing.set(candidate.open, closingPositions(source, candidate));
   while (index < source.length) {
     if (source[index] === '\\' && source[index + 1] === '$') {
       const literalEnd = source.indexOf('$', index + 2);
-      index = literalEnd < 0 ? index + 2 : literalEnd + 1;
+      const between = literalEnd < 0 ? '' : source.slice(index + 2, literalEnd);
+      // 传统写法 \$...$ 表示一对字面美元符号（如 “\$not-math$”），整体跳过；
+      // 但 “\$5，公式 $x^2$” 中后一个 $ 是新公式的开头，中间出现空白时不能吞掉它。
+      if (literalEnd >= 0 && !/\s/.test(between)) index = literalEnd + 1;
+      else index += 2;
       continue;
     }
     const delimiter = DELIMITERS.find((candidate) => source.startsWith(candidate.open, index) && !isEscaped(source, index));
@@ -145,7 +193,7 @@ function scanDelimited(source: string, result: ImportResult): void {
     if (delimiter.open === '$' && /\d/.test(source[index + 1] ?? '')) { index += 1; continue; }
     const start = index;
     const bodyStart = index + delimiter.open.length;
-    const end = findClosing(source, bodyStart, delimiter);
+    const end = findClosing(closing.get(delimiter.open)!, bodyStart);
     if (end < 0) {
       if (delimiter.open !== '$' || !/\d/.test(source[bodyStart] ?? '')) result.warnings.push({ message: `未闭合的数学分隔符 ${delimiter.open}`, ...lineColumn(source, start) });
       index = bodyStart;

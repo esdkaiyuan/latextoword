@@ -48,6 +48,13 @@ describe('file viewer', () => {
     expect(screen.getByText(/文件超过 20 MB/)).toBeInTheDocument();
   });
 
+  it('offers formula import but not text copy for binary-backed documents', () => {
+    renderViewer([{ path: 'C:/docs/paper.pdf', name: 'paper.pdf', size: 4096, encoding: 'base64', mime: 'application/pdf', data: 'JVBERi0=' }]);
+
+    expect(screen.getByText('导入此文件的公式')).toBeInTheDocument();
+    expect(screen.queryByText('复制全文')).not.toBeInTheDocument();
+  });
+
   it('navigates between multiple files', () => {
     const onIndexChange = vi.fn();
     const second: ViewerFile = { path: 'C:/img/b.png', name: 'b.png', size: 10, encoding: 'base64', mime: 'image/png', data: 'aGk=' };

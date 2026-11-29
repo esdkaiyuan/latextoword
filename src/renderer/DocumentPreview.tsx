@@ -1,3 +1,4 @@
+import { useDeferredValue, useMemo } from 'react';
 import { renderSourcePreview } from '../domain/markdownPreview';
 
 type Props = { format: string; source: string };
@@ -9,7 +10,9 @@ const PREVIEW_HINTS: Record<string, string> = {
 };
 
 export default function DocumentPreview({ format, source }: Props) {
-  const html = renderSourcePreview(format, source);
+  // 大文档预览包含 Markdown 解析与 KaTeX 渲染：让输入优先，预览在空闲时追平。
+  const deferredSource = useDeferredValue(source);
+  const html = useMemo(() => renderSourcePreview(format, deferredSource), [format, deferredSource]);
   return (
     <section className="document-preview-column" aria-label="文档实时预览">
       <div className="document-pane-heading"><strong>实时预览</strong><span>{format.toUpperCase()}</span></div>

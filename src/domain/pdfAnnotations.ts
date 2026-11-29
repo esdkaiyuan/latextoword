@@ -14,8 +14,9 @@ export type PdfViewportTransform = { width: number; height: number; convertToPdf
 type PdfLiteral = Record<string, PDFName | PDFHexString | number | number[]>;
 type PdfLibrary = typeof import('pdf-lib');
 
+/** clamp 必须拦住 NaN/Infinity：NaN 会一路写进 PDF 的 Rect 数组，导致生成的文件无法打开。 */
 function clamp(value: number): number {
-  return Math.max(0, Math.min(1, value));
+  return Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0;
 }
 
 function points(value: number): number {
@@ -38,9 +39,11 @@ export function normalizedRectToPdf(rect: NormalizedRect, pageWidth: number, pag
 export function moveNormalizedRect(rect: NormalizedRect, deltaX: number, deltaY: number): NormalizedRect {
   const width = clamp(rect.width);
   const height = clamp(rect.height);
+  const dx = Number.isFinite(deltaX) ? deltaX : 0;
+  const dy = Number.isFinite(deltaY) ? deltaY : 0;
   return {
-    x: Math.max(0, Math.min(1 - width, rect.x + deltaX)),
-    y: Math.max(0, Math.min(1 - height, rect.y + deltaY)),
+    x: clamp(Math.min(1 - width, (Number.isFinite(rect.x) ? rect.x : 0) + dx)),
+    y: clamp(Math.min(1 - height, (Number.isFinite(rect.y) ? rect.y : 0) + dy)),
     width,
     height
   };
@@ -70,9 +73,7 @@ function pushAnnotation(pdf: PDFDocument, library: PdfLibrary, pageIndex: number
   else page.node.set(key, pdf.context.obj([reference]));
 }
 
-function appendHighlight(pdf: PDFDocument, library: PdfLibrary, mark: PdfAnnotation): void {
-  const page = pdf.getPage(mark.page);
-  const rect = mark.pdfRect ?? normalizedRectToPdf(mark.rect, page.getWidth(), page.getHeight());
+function appendHighlight(pdf: PDFDocument, library: PdfLibrary, mark: PdfAnnotation, rect: PdfRect): void {
   const x2 = rect.x + rect.width;
   const y2 = rect.y + rect.height;
   pushAnnotation(pdf, library, mark.page, {
@@ -82,9 +83,7 @@ function appendHighlight(pdf: PDFDocument, library: PdfLibrary, mark: PdfAnnotat
   });
 }
 
-function appendNote(pdf: PDFDocument, library: PdfLibrary, mark: PdfAnnotation): void {
-  const page = pdf.getPage(mark.page);
-  const rect = mark.pdfRect ?? normalizedRectToPdf(mark.rect, page.getWidth(), page.getHeight());
+function appendNote(pdf: PDFDocument, library: PdfLibrary, mark: PdfAnnotation, rect: PdfRect): void {
   pushAnnotation(pdf, library, mark.page, {
     Type: library.PDFName.of('Annot'), Subtype: library.PDFName.of('Text'),
     Rect: [rect.x, rect.y, rect.x + 20, rect.y + 20],
@@ -93,13 +92,21 @@ function appendNote(pdf: PDFDocument, library: PdfLibrary, mark: PdfAnnotation):
   });
 }
 
+function isUsableRect(rect: PdfRect): boolean {
+  return [rect.x, rect.y, rect.width, rect.height].every((value) => Number.isFinite(value));
+}
+
 export async function applyPdfAnnotations(bytes: Uint8Array, marks: PdfAnnotation[]): Promise<Uint8Array> {
   const library = await import('pdf-lib');
   const pdf = await library.PDFDocument.load(bytes, { updateMetadata: false });
   for (const mark of marks) {
-    if (mark.page < 0 || mark.page >= pdf.getPageCount()) continue;
-    if (mark.kind === 'highlight') appendHighlight(pdf, library, mark);
-    else appendNote(pdf, library, mark);
+    if (!Number.isInteger(mark.page) || mark.page < 0 || mark.page >= pdf.getPageCount()) continue;
+    const page = pdf.getPage(mark.page);
+    const rect = mark.pdfRect ?? normalizedRectToPdf(mark.rect, page.getWidth(), page.getHeight());
+    // 兜底：坐标非法时跳过该标注，宁可少标也不产出损坏的 PDF
+    if (!isUsableRect(rect)) continue;
+    if (mark.kind === 'highlight') appendHighlight(pdf, library, mark, rect);
+    else appendNote(pdf, library, mark, rect);
   }
   return pdf.save();
 }

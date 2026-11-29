@@ -5,26 +5,10 @@ export type XmlNode = {
   text: string;
 };
 
-export function escapeXml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&apos;');
-}
+// 实体编解码统一在 entities.ts 维护，此处转出以保持既有导入路径可用
+import { decodeEntities } from './entities';
 
-const NAMED_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
-
-export function decodeEntities(text: string): string {
-  return text.replace(/&(#x[0-9a-fA-F]+|#[0-9]+|[a-zA-Z]+);/g, (match, body: string) => {
-    if (body[0] === '#') {
-      const code = body[1] === 'x' || body[1] === 'X' ? parseInt(body.slice(2), 16) : parseInt(body.slice(1), 10);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : match;
-    }
-    return NAMED_ENTITIES[body] ?? match;
-  });
-}
+export { decodeEntities, escapeXml } from './entities';
 
 function parseAttributes(input: string): Record<string, string> {
   const attributes: Record<string, string> = {};
@@ -114,17 +98,22 @@ export function parseXml(source: string): XmlNode {
   return root;
 }
 
-export function findNode(node: XmlNode, name: string): XmlNode | null {
+/** 递归遍历深度上限：深层嵌套（docx 里的 m:oMath 链）会直接爆调用栈。 */
+const MAX_TREE_DEPTH = 256;
+
+export function findNode(node: XmlNode, name: string, depth = 0): XmlNode | null {
   if (node.name === name) return node;
+  if (depth >= MAX_TREE_DEPTH) return null;
   for (const child of node.children) {
-    const found = findNode(child, name);
+    const found = findNode(child, name, depth + 1);
     if (found) return found;
   }
   return null;
 }
 
 /** 节点下的全部文本，用于把 <mi>x</mi> 之类的叶子取成字符串。 */
-export function nodeText(node: XmlNode): string {
+export function nodeText(node: XmlNode, depth = 0): string {
   if (node.name === '#text') return node.text;
-  return node.children.map(nodeText).join('');
+  if (depth >= MAX_TREE_DEPTH) return '';
+  return node.children.map((child) => nodeText(child, depth + 1)).join('');
 }

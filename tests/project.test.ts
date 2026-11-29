@@ -35,6 +35,15 @@ describe('project model', () => {
     expect(updated.formulas[0].updatedAt).not.toBe(project.formulas[0].updatedAt);
   });
 
+  it('recovers from an unparseable project timestamp instead of throwing', () => {
+    const project = { ...createProject('科研公式'), updatedAt: 'not-a-date' };
+
+    const updated = updateFormula(project, project.formulas[0].id, { latex: 'x^2' });
+
+    expect(Number.isNaN(Date.parse(updated.updatedAt))).toBe(false);
+    expect(Number.isNaN(Date.parse(updated.formulas[0].updatedAt))).toBe(false);
+  });
+
   it('merges imported formulas and skips duplicates or empty latex', () => {
     const base = createProject('科研公式');
     const addition = (latex: string): FormulaItem => ({

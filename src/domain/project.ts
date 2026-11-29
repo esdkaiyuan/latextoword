@@ -80,7 +80,9 @@ export function updateFormula(
   formulaId: string,
   patch: Partial<Pick<FormulaItem, 'name' | 'latex' | 'displayMode' | 'style' | 'tags'>>
 ): ProjectFile {
-  const nextTimestamp = Math.max(Date.now(), Date.parse(project.updatedAt) + 1);
+  // 手工编辑或旧版本文件可能留下无法解析的时间戳，不能让一次编辑因此崩溃。
+  const previousTimestamp = Date.parse(project.updatedAt);
+  const nextTimestamp = Math.max(Date.now(), Number.isFinite(previousTimestamp) ? previousTimestamp + 1 : 0);
   const now = new Date(nextTimestamp).toISOString();
   const formulas = project.formulas.map((formula) => formula.id === formulaId
     ? { ...formula, ...patch, updatedAt: now }

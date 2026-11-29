@@ -1,4 +1,4 @@
-const { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu, nativeImage, safeStorage, shell } = require('electron');
+const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, safeStorage, shell } = require('electron');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const fs = require('node:fs/promises');
@@ -8,6 +8,8 @@ const { createCredentialStore } = require('./mathpixCredentials.cjs');
 const { createLocalOcr } = require('./localOcr.cjs');
 const { convertLegacyOffice } = require('./legacyOffice.cjs');
 const { createTrustedNavigationGuard } = require('./trustedNavigation.cjs');
+const { decodeTextPreview, isLikelyBinary } = require('./textPreview.cjs');
+const { injectDocxMath } = require('./docxMath.cjs');
 
 const isDev = !app.isPackaged;
 const rendererEntryPath = path.join(__dirname, '../../dist-renderer/index.html');
@@ -116,15 +118,9 @@ handleIpc('clipboard:copy-office-math', async (_, payload) => {
   const mathml = String(payload?.mathml ?? '');
   const latex = String(payload?.latex ?? '');
   const html = `<span>${mathml}</span>`;
-  await clipboard.write([
-    new ClipboardItem({
-      'text/plain': new Blob([mathml], { type: 'text/plain' }),
-      'text/html': new Blob([html], { type: 'text/html' }),
-      'web application/x-latex': new Blob([latex], { type: 'text/plain' }),
-      'electron application/osclipboard;format="MathML"': new Blob([Buffer.from(mathml, 'utf16le')], { type: 'application/octet-stream' }),
-      'electron application/osclipboard;format="MathML Presentation"': new Blob([Buffer.from(mathml, 'utf16le')], { type: 'application/octet-stream' })
-    })
-  ]);
+  // 主进程没有 Web Clipboard API（ClipboardItem 未定义），必须用 Electron 的 Data 对象。
+  // Word 能从 HTML 片段中的 MathML 还原成可编辑公式；纯文本保留 MathML 便于其他应用读取。
+  clipboard.write({ text: mathml || latex, html });
 });
 
 /** 统一写入剪贴板：图片 > HTML > 纯文本，调用方只需给一种载荷。 */
@@ -144,8 +140,14 @@ handleIpc('clipboard:write', async (_, payload) => {
   if (text !== undefined) clipboard.writeText(text);
 });
 
+// Windows 保留设备名（CON/NUL/COM1...）与结尾的点空格会导致写入失败或静默改名
+const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+
 function safeFileBase(name) {
-  return String(name ?? '').replace(/[\\/:*?"<>|]/g, '').trim().slice(0, 60) || 'formula';
+  const cleaned = String(name ?? '').replace(/[\\/:*?"<>|]/g, '').trim().replace(/[.\s]+$/, '');
+  const limited = Array.from(cleaned).slice(0, 60).join('');
+  if (!limited) return 'formula';
+  return WINDOWS_RESERVED.test(limited) ? `_${limited}` : limited;
 }
 
 handleIpc('export:save-image', async (_, payload) => {
@@ -317,10 +319,22 @@ handleIpc('document:convert-to-docx', async (_, payload) => {
 
 handleIpc('document:export-docx', async (_, payload) => {
   if (typeof payload?.html !== 'string' || Buffer.byteLength(payload.html, 'utf8') > 32 * 1024 * 1024) throw new Error('文档内容无效或超过 32 MB');
+  const rawFormulas = Array.isArray(payload?.formulas) ? payload.formulas : [];
+  if (rawFormulas.length > 2000) throw new Error('文档公式数量超过安全上限');
+  let formulaChars = 0;
+  const formulas = rawFormulas.map((formula) => {
+    if (typeof formula?.marker !== 'string' || formula.marker.length > 128
+      || typeof formula?.omml !== 'string' || typeof formula?.latex !== 'string') {
+      throw new Error('文档公式数据无效');
+    }
+    formulaChars += formula.omml.length + formula.latex.length;
+    return { marker: formula.marker, omml: formula.omml, latex: formula.latex };
+  });
+  if (formulaChars > 32 * 1024 * 1024) throw new Error('文档公式内容超过安全上限');
   const converterModule = require('html-to-docx');
   const convertHtmlToDocx = converterModule.default || converterModule;
   const bytes = await convertHtmlToDocx(payload.html, null, { title: safeFileBase(payload?.title || '文档'), lang: 'zh-CN' });
-  return new Uint8Array(bytes);
+  return formulas.length ? injectDocxMath(new Uint8Array(bytes), formulas) : new Uint8Array(bytes);
 });
 
 async function canonicalFilePath(filePath) {
@@ -345,6 +359,13 @@ handleIpc('file:pick', async () => {
   return result.filePaths;
 });
 
+/** 按字符上限截断预览，避免把 emoji 等代理对切成半个字符。 */
+function truncateText(text, limit) {
+  if (text.length <= limit) return text;
+  const code = text.charCodeAt(limit - 1);
+  return text.slice(0, code >= 0xd800 && code <= 0xdbff ? limit - 1 : limit);
+}
+
 handleIpc('file:read', async (_, filePath) => {
   const authorizedPath = await requireAuthorizedViewerFile(filePath);
   const info = await fs.stat(authorizedPath);
@@ -363,12 +384,24 @@ handleIpc('file:read', async (_, filePath) => {
   try {
     const buffer = Buffer.alloc(Math.min(size, MAX_TEXT_CHARS + 4096));
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-    // 前 8KB 出现空字节即视为二进制，避免把 exe 之类读成乱码
-    if (buffer.subarray(0, Math.min(bytesRead, 8192)).includes(0)) {
+    const bytes = buffer.subarray(0, bytesRead);
+    // UTF-16 文本本身含 0 字节，必须先识别编码再判断二进制。
+    if (isLikelyBinary(bytes)) {
       return { path: authorizedPath, name, size, encoding: 'binary' };
     }
-    const truncated = bytesRead > MAX_TEXT_CHARS;
-    return { path: authorizedPath, name, size, encoding: 'text', truncated, text: buffer.subarray(0, MAX_TEXT_CHARS).toString('utf8') };
+    // 只有磁盘上还有未读字节时才可能把多字节字符切在中间；完整文件不能做尾部回退。
+    const unread = bytesRead < size;
+    const decoded = decodeTextPreview(bytes, unread);
+    const text = decoded.text.length > MAX_TEXT_CHARS ? truncateText(decoded.text, MAX_TEXT_CHARS) : decoded.text;
+    return {
+      path: authorizedPath,
+      name,
+      size,
+      encoding: 'text',
+      truncated: unread || decoded.text.length > MAX_TEXT_CHARS,
+      text,
+      textEncoding: decoded.encoding
+    };
   } finally {
     await handle.close();
   }

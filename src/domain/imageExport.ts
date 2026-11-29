@@ -33,7 +33,15 @@ export function svgToDataUrl(svg: string): string {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
+/** Windows 保留设备名：这些名字会导致写入失败或写到设备上 */
+const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+
 export function sanitizeFileName(name: string): string {
-  const cleaned = name.replace(/[\\/:*?"<>|]/g, '').trim();
-  return cleaned.slice(0, 60) || 'formula';
+  let cleaned = name.replace(/[\\/:*?"<>|]/g, '').trim();
+  // Windows 会静默剥离结尾的点和空格，需先去掉，避免与同名文件冲突
+  cleaned = cleaned.replace(/[.\s]+$/, '');
+  // 按码点切分，避免把代理对（如 emoji）从中间截断
+  cleaned = Array.from(cleaned).slice(0, 60).join('');
+  if (WINDOWS_RESERVED.test(cleaned)) cleaned = `_${cleaned}`;
+  return cleaned || 'formula';
 }
