@@ -5,7 +5,7 @@
  */
 
 import { Button } from '@fluentui/react-components';
-import { Copy, Download, Plus, Search, Star, Trash2, WandSparkles } from 'lucide-react';
+import { Copy, Download, Plus, Search, Trash2, WandSparkles } from 'lucide-react';
 import { BUILT_IN_TEMPLATES, type TemplateItem } from '../../domain/templates';
 import type { FormulaItem } from '../../domain/project';
 
@@ -97,8 +97,7 @@ export function FormulaListModule(props: FormulaListModuleProps) {
         </div>
       </div>
       <div className="sidebar-footer">
-        <span>{formulas.length} 条项目公式 · {BUILT_IN_TEMPLATES.length} 条内置公式</span>
-        <Button appearance="subtle" size="small" icon={<Star size={14} />} />
+        <span>{formulas.length} 条公式 · {BUILT_IN_TEMPLATES.length} 条内置</span>
       </div>
     </div>
   );

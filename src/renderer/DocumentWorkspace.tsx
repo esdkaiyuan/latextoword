@@ -45,7 +45,7 @@ export default function DocumentWorkspace({ active, onDirtyChange, onExtractForm
       </header>
       {session?.warnings.length ? <div className="document-warnings"><strong>格式提示</strong><span>{session.warnings.slice(0, 3).join('；')}</span></div> : null}
       <div className="document-workspace-body"><DocumentBody session={session} actions={actions} /></div>
-      <footer className="document-workspace-footer"><span className={actions.busy ? 'document-status-busy' : 'document-status-dot'} />{actions.message}<span className="document-footer-spacer" />{session ? '文档内容仅在本机处理' : '本机文档工作区'}</footer>
+      <footer className="document-workspace-footer"><span className={actions.busy ? 'document-status-busy' : 'document-status-dot'} />{actions.message}<span className="document-footer-spacer" /><span className="document-footer-shortcut">Ctrl/⌘ + S 保存</span><span className="document-footer-shortcut">Ctrl/⌘ + O 打开</span><span>{session ? '文档内容仅在本机处理' : '本机文档工作区'}</span></footer>
     </div>
   );
 }

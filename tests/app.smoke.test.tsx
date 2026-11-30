@@ -87,6 +87,22 @@ describe('workbench shell', () => {
     expect(screen.getByText('编辑预览')).toBeInTheDocument();
   });
 
+  it('keeps two-digit font sizes editable and applies points to the preview', () => {
+    const { container } = render(<App />);
+    const input = screen.getByLabelText('公式字号（磅）') as HTMLInputElement;
+
+    fireEvent.focus(input);
+    // 输入 20 的中间态 2 不能被立刻钳制成 6
+    fireEvent.change(input, { target: { value: '2' } });
+    expect(input.value).toBe('2');
+    fireEvent.change(input, { target: { value: '20' } });
+    expect(input.value).toBe('20');
+
+    const preview = container.querySelector('.formula-preview') as HTMLElement;
+    expect(preview.style.fontSize).toBe('20pt');
+    expect(preview.style.fontFamily).toBe('Cambria Math');
+  });
+
   it('reorders project formulas by dragging', () => {
     const { container } = render(<App />);
     const list = container.querySelector('.project-formula-list') as HTMLElement;
