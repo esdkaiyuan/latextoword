@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Button } from '@fluentui/react-components';
 import { ChevronLeft, ChevronRight, ClipboardCopy, ExternalLink, FolderOpen, Sigma, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { canImportFormulas, fileKindForName, formatFileSize } from '../domain/fileView';
+import EmptyState from './components/EmptyState';
 
 export type ViewerFile = {
   path: string;
@@ -48,10 +49,10 @@ export default function FileViewer({ files, index, onIndexChange, onClose, onImp
   const copyable = importable && file.encoding === 'text';
 
   function body() {
-    if (file.encoding === 'binary') return <div className="viewer-empty">此文件无法直接预览；可以尝试提取公式或使用系统程序打开。</div>;
-    if (file.encoding === 'too-large') return <div className="viewer-empty">文件超过 20 MB，请用系统程序打开。</div>;
-    if (kind === 'document' && file.encoding === 'base64') return <div className="viewer-empty">已识别为办公/出版文档。点击下方“导入此文件的公式”进行解析。</div>;
-    if (kind === 'image' && file.mime === 'image/tiff') return <div className="viewer-empty">TIFF 暂不能在此预览；仍可使用本地或联网 OCR 提取公式。</div>;
+    if (file.encoding === 'binary') return <EmptyState compact description="此文件无法直接预览；可以尝试提取公式或使用系统程序打开。" />;
+    if (file.encoding === 'too-large') return <EmptyState compact description="文件超过 20 MB，请用系统程序打开。" />;
+    if (kind === 'document' && file.encoding === 'base64') return <EmptyState compact description="已识别为办公/出版文档。点击下方“导入此文件的公式”进行解析。" />;
+    if (kind === 'image' && file.mime === 'image/tiff') return <EmptyState compact description="TIFF 暂不能在此预览；仍可使用本地或联网 OCR 提取公式。" />;
     if (kind === 'image') return <img className="viewer-image" style={{ transform: `scale(${zoom})` }} src={`data:${file.mime};base64,${file.data}`} alt={file.name} />;
     if (kind === 'pdf') return <iframe className="viewer-frame" src={`data:application/pdf;base64,${file.data}`} title={file.name} />;
     if (kind === 'html') return <iframe className="viewer-frame" srcDoc={file.text ?? ''} sandbox="" title={file.name} />;
@@ -64,8 +65,8 @@ export default function FileViewer({ files, index, onIndexChange, onClose, onImp
   }
 
   return (
-    <div className="viewer-backdrop" role="dialog" aria-label="文件查看器">
-      <div className="viewer">
+    <div className="viewer-backdrop" role="dialog" aria-label="文件查看器" onMouseDown={onClose}>
+      <div className="viewer" onMouseDown={(event) => event.stopPropagation()}>
         <div className="viewer-header">
           <span className="viewer-kind">{KIND_LABEL[kind] ?? '文件'}</span>
           <span className="viewer-name" title={file.path}>{file.name}</span>

@@ -5,9 +5,12 @@
  */
 
 import { Button } from '@fluentui/react-components';
-import { BookOpen, Search } from 'lucide-react';
+import { BookOpen } from 'lucide-react';
 import { TEMPLATE_CATEGORIES, type TemplateCategory, type TemplateItem } from '../domain/templates';
 import { TemplateCardPreview } from './FormulaPreviews';
+import PanelHeader from './components/PanelHeader';
+import SearchField from './components/SearchField';
+import EmptyState from './components/EmptyState';
 
 export type TemplateDrawerProps = {
   activeCategory: TemplateCategory;
@@ -27,16 +30,7 @@ export type TemplateDrawerProps = {
 export function TemplateDrawer({ activeCategory, visibleTemplates, categoryCounts, search, macros, onCategoryChange, onSearchChange, onInsert, onCreate, onClose, containerRef }: TemplateDrawerProps) {
   return (
     <section className="template-drawer" ref={containerRef} role="dialog" aria-label="公式模板">
-      <div className="template-header">
-        <div>
-          <div className="template-title"><BookOpen size={17} />公式模板</div>
-          <div className="template-subtitle">选择模板插入当前公式</div>
-        </div>
-        <div className="panel-actions">
-          <Button appearance="primary" size="small" onClick={onCreate}>新建模板</Button>
-          <Button appearance="subtle" onClick={onClose}>关闭</Button>
-        </div>
-      </div>
+      <PanelHeader icon={<BookOpen size={17} />} title="公式模板" meta="选择模板插入当前公式" actions={<><Button appearance="primary" size="small" onClick={onCreate}>新建模板</Button><Button appearance="subtle" onClick={onClose}>关闭</Button></>} />
       <div className="template-body">
         <div className="template-nav">
           {TEMPLATE_CATEGORIES.map((category) => (
@@ -46,7 +40,8 @@ export function TemplateDrawer({ activeCategory, visibleTemplates, categoryCount
           ))}
         </div>
         <div className="template-content">
-          <div className="template-search"><Search size={14} /><input placeholder="搜索模板" value={search} onChange={(event) => onSearchChange(event.target.value)} /></div>
+          <SearchField value={search} onChange={onSearchChange} placeholder="搜索模板" />
+          {visibleTemplates.length === 0 && <EmptyState compact description="没有匹配的模板" />}
           <div className="template-grid">
             {visibleTemplates.map((template) => (
               <button className="template-card" key={template.id} onClick={() => onInsert(template.latex, template.name)}>

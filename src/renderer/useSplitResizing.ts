@@ -3,13 +3,24 @@
  *
  * 三条分隔条（侧栏宽度、编辑区宽度、编辑区高度）共用一套指针事件处理，
  * 且都要在拖拽期间锁定光标与文本选中，逻辑内聚故独立成hook。
+ *
+ * 比例按工作区模式隔离：整文档工作区没有侧栏，编辑区占比的含义与公式工作台不同，
+ * 混用同一份数值会让两个工作区互相牵制。
  */
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 export type ResizeHandle = 'sidebar' | 'editor' | 'height';
+export type SplitMode = 'formulas' | 'documents';
 
 export type SplitRatios = { sidebar: number; editor: number };
+
+type ModeRatios = SplitRatios & { vertical: number };
+
+const DEFAULT_RATIOS: Record<SplitMode, ModeRatios> = {
+  formulas: { sidebar: 0.19, editor: 0.4, vertical: 0.52 },
+  documents: { sidebar: 0.19, editor: 0.4, vertical: 0.52 }
+};
 
 export type SplitResizing = {
   splitRatios: SplitRatios;
@@ -17,34 +28,42 @@ export type SplitResizing = {
   /** 当前正在拖动的分隔条，null 表示未在拖拽 */
   resizing: ResizeHandle | null;
   isResizing: boolean;
-  beginResize: (handle: ResizeHandle) => void;
+  /** sidebarVisible=false 用于没有侧栏的整文档工作区，编辑区宽度不再扣掉侧栏占比 */
+  beginResize: (handle: ResizeHandle, options?: { sidebarVisible?: boolean }) => void;
   workspaceRef: React.RefObject<HTMLElement | null>;
 };
 
-export function useSplitResizing(): SplitResizing {
-  const [splitRatios, setSplitRatios] = useState<SplitRatios>({ sidebar: 0.19, editor: 0.4 });
-  const [splitVertical, setSplitVertical] = useState(0.52);
+export function useSplitResizing(mode: SplitMode = 'formulas'): SplitResizing {
+  const [ratiosByMode, setRatiosByMode] = useState<Record<SplitMode, ModeRatios>>(DEFAULT_RATIOS);
   const [resizing, setResizing] = useState<ResizeHandle | null>(null);
+  const [sidebarVisible, setSidebarVisible] = useState(true);
   const [workspaceRef] = useState<React.RefObject<HTMLElement | null>>(() => ({ current: null }));
+
+  const beginResize = useCallback((handle: ResizeHandle, options?: { sidebarVisible?: boolean }) => {
+    setSidebarVisible(options?.sidebarVisible ?? true);
+    setResizing(handle);
+  }, []);
 
   useEffect(() => {
     if (!resizing) return;
     const onPointerMove = (event: PointerEvent) => {
       const rect = workspaceRef.current?.getBoundingClientRect();
       if (!rect) return;
-      if (resizing === 'height') {
-        setSplitVertical(Math.max(0.2, Math.min(0.8, (event.clientY - rect.top) / rect.height)));
-        return;
-      }
-      const position = Math.max(0, Math.min(rect.width, event.clientX - rect.left)) / rect.width;
-      setSplitRatios((current) => {
+      setRatiosByMode((all) => {
+        const current = all[mode];
+        if (resizing === 'height') {
+          const vertical = Math.max(0.2, Math.min(0.8, (event.clientY - rect.top) / rect.height));
+          return { ...all, [mode]: { ...current, vertical } };
+        }
+        const position = Math.max(0, Math.min(rect.width, event.clientX - rect.left)) / rect.width;
         if (resizing === 'sidebar') {
           const maxSidebar = Math.max(0.12, 1 - current.editor - 0.28);
-          return { ...current, sidebar: Math.max(0.12, Math.min(maxSidebar, position)) };
+          return { ...all, [mode]: { ...current, sidebar: Math.max(0.12, Math.min(maxSidebar, position)) } };
         }
-        const editor = position - current.sidebar;
-        const maxEditor = Math.max(0.28, 1 - current.sidebar - 0.3);
-        return { ...current, editor: Math.max(0.28, Math.min(maxEditor, editor)) };
+        const sidebar = sidebarVisible ? current.sidebar : 0;
+        const editor = position - sidebar;
+        const maxEditor = Math.max(0.28, 1 - sidebar - 0.3);
+        return { ...all, [mode]: { ...current, editor: Math.max(0.28, Math.min(maxEditor, editor)) } };
       });
     };
     const onPointerUp = () => setResizing(null);
@@ -60,12 +79,14 @@ export function useSplitResizing(): SplitResizing {
       document.body.style.cursor = '';
       document.body.style.userSelect = '';
     };
-  }, [resizing, workspaceRef]);
+  }, [resizing, sidebarVisible, workspaceRef, mode]);
+
+  const { vertical, ...splitRatios } = ratiosByMode[mode];
 
   return {
-    splitRatios, splitVertical,
+    splitRatios, splitVertical: vertical,
     resizing, isResizing: resizing !== null,
-    beginResize: setResizing,
+    beginResize,
     workspaceRef
   };
 }

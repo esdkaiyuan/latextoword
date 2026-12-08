@@ -36,10 +36,16 @@ export const COPY_FORMATS = [
 
 export type CopyFormat = typeof COPY_FORMATS[number]['id'];
 export type ThemeId = typeof THEMES[number]['id'];
-export type RibbonTab = 'start' | 'insert' | 'templates' | 'export' | 'view';
-export type LayoutMode = 'split' | 'editor' | 'preview';
-export type SidebarModule = 'files' | 'formulas' | 'symbols' | 'templates' | 'modeling' | 'macros';
-export type WorkspaceMode = 'formulas' | 'documents';
+
+export const RIBBON_TABS = ['start', 'insert', 'templates', 'export', 'view'] as const;
+export const LAYOUT_MODES = ['split', 'editor', 'preview'] as const;
+export const SIDEBAR_MODULES = ['files', 'formulas', 'symbols', 'templates', 'modeling', 'macros'] as const;
+export const WORKSPACE_MODES = ['formulas', 'documents'] as const;
+
+export type RibbonTab = typeof RIBBON_TABS[number];
+export type LayoutMode = typeof LAYOUT_MODES[number];
+export type SidebarModule = typeof SIDEBAR_MODULES[number];
+export type WorkspaceMode = typeof WORKSPACE_MODES[number];
 
 /** localStorage 键集中在此，避免各处硬编码字符串拼错 */
 export const STORAGE_KEYS = {
@@ -47,7 +53,11 @@ export const STORAGE_KEYS = {
   theme: 'formula-workbench.theme',
   splitOrientation: 'formula-workbench.split-orientation',
   importMode: 'formula-workbench.import-mode',
-  customTemplates: 'formula-workbench.custom-templates'
+  customTemplates: 'formula-workbench.custom-templates',
+  layoutMode: 'formula-workbench.layout-mode',
+  sidebarModule: 'formula-workbench.sidebar-module',
+  showFormulaList: 'formula-workbench.show-formula-list',
+  activeRibbonTab: 'formula-workbench.active-ribbon-tab'
 } as const;
 
 /** 识别模式的展示名，文件面板与导入流程共用 */

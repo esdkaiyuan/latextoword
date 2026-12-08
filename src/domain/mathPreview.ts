@@ -11,14 +11,6 @@ function errorPosition(error: unknown): number | null {
   return typeof position === 'number' && Number.isFinite(position) ? position : null;
 }
 
-export function getFormulaScale(latex: string, targetLength = 42): number {
-  const length = latex.replace(/\s/g, '').length;
-  const commandWeight = (latex.match(/\\[A-Za-z]+/g) ?? []).length * 3;
-  const environmentWeight = /\\begin\{|\\end\{/.test(latex) ? 24 : 0;
-  const complexity = length + commandWeight + environmentWeight;
-  return Math.max(0.55, Math.min(1, targetLength / Math.max(targetLength, complexity)));
-}
-
 export function renderLatex(latex: string, displayMode: 'inline' | 'block', macros: Record<string, string> = {}): PreviewResult {
   try {
     const options = { displayMode: displayMode === 'block', throwOnError: true, output: 'htmlAndMathml' as const, macros };

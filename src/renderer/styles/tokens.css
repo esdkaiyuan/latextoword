@@ -1,0 +1,101 @@
+/* ==========================================================================
+   1. 基础与字体
+   ========================================================================== */
+:root {
+  font-family: Inter, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
+  color: #18212f;
+  background: transparent;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+@font-face { font-family: 'STIX Two Math'; src: url('../../node_modules/@fontsource/stix-two-math/files/stix-two-math-latin-400-normal.woff2') format('woff2'); font-style: normal; font-weight: 400; font-display: swap; unicode-range: U+0-10FFFF; }
+@font-face { font-family: 'Libertinus Math'; src: url('../../node_modules/@fontsource/libertinus-math/files/libertinus-math-latin-400-normal.woff2') format('woff2'); font-style: normal; font-weight: 400; font-display: swap; unicode-range: U+0-10FFFF; }
+@font-face { font-family: 'Noto Sans Math'; src: url('../../node_modules/@fontsource/noto-sans-math/files/noto-sans-math-latin-400-normal.woff2') format('woff2'); font-style: normal; font-weight: 400; font-display: swap; unicode-range: U+0-10FFFF; }
+
+/* 设计 token：主题色之外的字号、圆角、阴影与语义色统一在这里定义 */
+.app-shell {
+  --accent: #3b82f6;
+  --accent-strong: #2563eb;
+  --accent-soft: #edf4ff;
+  --accent-border: #cfe0ff;
+  --chrome: #ffffff;
+  --chrome-text: #1f2937;
+  --canvas: #f3f5f8;
+  --surface: #ffffff;
+  --surface-subtle: #fbfcfd;
+  --surface-muted: #f2f4f7;
+  --line: #dce3eb;
+  --line-subtle: #e9edf2;
+  --text: #223044;
+  --text-muted: #75818f;
+
+  --success: #2f9e68;
+  --success-bg: #edf9f2;
+  --success-border: #d5eedf;
+  --warning: #b07a1f;
+  --warning-bg: #fff7e5;
+  --warning-border: #efdda4;
+  --danger: #c74f4f;
+  --danger-bg: #fff5f5;
+  --danger-border: #f0d6d6;
+  --scrim: rgb(15 23 42 / 52%);
+
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
+  --shadow-sm: 0 1px 2px rgb(15 23 42 / 7%);
+  --shadow-md: 0 6px 18px rgb(15 23 42 / 10%);
+  --shadow-lg: 0 24px 64px rgb(15 23 42 / 22%);
+  --font-mono: 'DM Mono', 'Cascadia Code', Consolas, 'Liberation Mono', monospace;
+  --fs-xs: 10px;
+  --fs-sm: 11px;
+  --fs-md: 12px;
+  --fs-lg: 13px;
+  --panel-header: 44px;
+
+  --border-width: 1px;
+  --focus-ring: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
+  --transition: 120ms ease;
+
+  /* 层级：局部叠放 → 侧栏/分隔条 → 非模态浮层 → 抽屉 → 模态 → 提示 → 查看器 → 导入复核 */
+  --z-layer: 1;
+  --z-raised: 2;
+  --z-splitter: 3;
+  --z-popover: 20;
+  --z-drawer: 30;
+  --z-popover-top: 35;
+  --z-modal: 40;
+  --z-toast: 45;
+  --z-viewer: 50;
+  --z-review: 70;
+  --z-review-top: 75;
+}
+
+.app-shell[data-theme='cream'] { --accent: #b47a3c; --accent-strong: #956127; --accent-soft: #f7eddd; --accent-border: #e5ceb0; --chrome: #f6efe1; --chrome-text: #443b31; --canvas: #efe8dc; --surface: #fffaf2; --surface-subtle: #fbf6ee; --surface-muted: #f1e8d8; --line: #dfd2bf; --line-subtle: #e9dece; --text: #504539; --text-muted: #958a7c; }
+.app-shell[data-theme='black'] { --accent: #9cc4ff; --accent-strong: #c2dcff; --accent-soft: #2c3c52; --accent-border: #536c8e; --chrome: #141618; --chrome-text: #f4f6f8; --canvas: #191c1f; --surface: #22272c; --surface-subtle: #1e2328; --surface-muted: #2a3036; --line: #3b444e; --line-subtle: #333b44; --text: #edf2f6; --text-muted: #aab3bc;
+  --success: #7ed6a5; --success-bg: #22372b; --success-border: #3d6a4e;
+  --warning: #f0c681; --warning-bg: #403525; --warning-border: #645336;
+  --danger: #ffa2a9; --danger-bg: #3b262a; --danger-border: #704147;
+  --scrim: rgb(0 0 0 / 62%);
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 40%);
+  --shadow-md: 0 8px 22px rgb(0 0 0 / 45%);
+  --shadow-lg: 0 24px 64px rgb(0 0 0 / 55%);
+}
+.app-shell[data-theme='aqua'] { --accent: #0f8798; --accent-strong: #086b7a; --accent-soft: #e3f5f8; --accent-border: #b8e0e6; --chrome: #e5f5f7; --chrome-text: #183d45; --canvas: #eaf6f7; --surface: #f8fdfe; --surface-subtle: #f1fafb; --surface-muted: #e3f2f4; --line: #c7e1e5; --line-subtle: #d9ecef; --text: #24424a; --text-muted: #6c8b92; }
+.app-shell[data-theme='grass'] { --accent: #4d9852; --accent-strong: #377c3c; --accent-soft: #e7f5e7; --accent-border: #c4e2c5; --chrome: #eaf5e9; --chrome-text: #24432a; --canvas: #edf6ed; --surface: #fbfefb; --surface-subtle: #f3faf3; --surface-muted: #e7f2e7; --line: #cfe2cf; --line-subtle: #dfede0; --text: #2c4731; --text-muted: #759177; }
+.app-shell[data-theme='gray'] { --accent: #6f7b88; --accent-strong: #56616d; --accent-soft: #e9edf1; --accent-border: #cbd3dc; --chrome: #e7eaed; --chrome-text: #323941; --canvas: #eceff2; --surface: #f9fafb; --surface-subtle: #f2f4f6; --surface-muted: #e7eaee; --line: #d2d8df; --line-subtle: #e1e5e9; --text: #3b444e; --text-muted: #7e8994; }
+
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 980px; min-height: 680px; overflow: hidden; font-size: 12px; }
+button, input, textarea { font: inherit; }
+button { color: inherit; transition: background-color var(--transition), color var(--transition), border-color var(--transition); }
+
+* { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+*::-webkit-scrollbar { width: 10px; height: 10px; }
+*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 999px; background: var(--line); background-clip: padding-box; }
+*::-webkit-scrollbar-thumb:hover { background: var(--text-muted); background-clip: padding-box; }

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Search } from 'lucide-react';
 import type { SearchHit } from '../domain/search';
+import EmptyState from './components/EmptyState';
 
 const KIND_LABEL: Record<SearchHit['kind'], string> = {
   project: '项目',
@@ -57,7 +58,7 @@ export default function CommandPalette({ query, hits, activeIndex, onQuery, onAc
           <span className="palette-hint">Esc 关闭</span>
         </div>
         <div className="palette-results">
-          {hits.length === 0 && <div className="palette-empty">没有匹配结果</div>}
+          {hits.length === 0 && <EmptyState compact description="没有匹配结果" />}
           {hits.map((hit, index) => (
             <button
               type="button"

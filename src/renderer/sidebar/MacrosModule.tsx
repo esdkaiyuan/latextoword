@@ -6,6 +6,8 @@
 
 import { Button } from '@fluentui/react-components';
 import { X } from 'lucide-react';
+import PanelHeader from '../components/PanelHeader';
+import EmptyState from '../components/EmptyState';
 
 export type MacrosModuleProps = {
   macros: Record<string, string>;
@@ -20,9 +22,10 @@ export type MacrosModuleProps = {
 export function MacrosModule({ macros, macroName, macroBody, onMacroNameChange, onMacroBodyChange, onAdd, onRemove }: MacrosModuleProps) {
   return (
     <div className="macros-module">
-      <div className="sidebar-heading"><span>宏定义</span><span className="module-count">{Object.keys(macros).length}</span></div>
+      <PanelHeader variant="sidebar" title="宏定义" meta={<span className="module-count">{Object.keys(macros).length}</span>} />
       <div className="macros-hint">宏在预览、图片与 DOCX 导出中统一生效，例如 <code>{'\\R'}</code> → <code>{'\\mathbb{R}'}</code></div>
       <div className="macro-list">
+        {Object.keys(macros).length === 0 && <EmptyState compact description="还没有宏定义，在下方填写名称与内容即可添加" />}
         {Object.entries(macros).map(([name, body]) => (
           <div className="macro-row" key={name}>
             <code className="macro-name">{name}</code>

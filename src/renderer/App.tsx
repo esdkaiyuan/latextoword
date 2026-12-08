@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  Button, Dropdown, Option, Tooltip
+  Button, Dropdown, FluentProvider, Option, Tooltip, webDarkTheme, webLightTheme
 } from '@fluentui/react-components';
 import {
   BookOpen, Braces, ChartNoAxesCombined, ChevronLeft, ClipboardPaste, Copy, Download, FileImage,
-  Columns2, FilePlus2, FileText, FolderOpen, ImageDown, Maximize2, Minimize2, MoreHorizontal,
+  Columns2, FilePlus2, FileText, FolderOpen, ImageDown, Maximize2, Minimize2,
   PanelLeft, PanelLeftClose, PanelRight, PanelRightClose, PanelRightOpen, Pencil, Check, Plus, Redo2, Rows2,
   Settings2, Sigma, Undo2, Upload, WandSparkles, List
 } from 'lucide-react';
@@ -13,7 +13,7 @@ import { BUILT_IN_TEMPLATES, type TemplateCategory } from '../domain/templates';
 import { decodeBase64File } from '../domain/fileDecoding';
 import { isOnlineOcrSupported, supportedImportAccept } from '../domain/fileCompatibility';
 import { extractImportedFile, type ImportFileEntry } from '../domain/fileImportCoordinator';
-import { getFormulaScale, renderLatex } from '../domain/mathPreview';
+import { renderLatex } from '../domain/mathPreview';
 import { MATH_SYMBOLS, MATH_TEMPLATES, SYMBOL_CATEGORIES, type MathSymbol, type MathTemplate } from '../domain/mathSymbols';
 import { DRAFT_STORAGE_KEY, formatSavedAt, parseDraft, serializeDraft } from '../domain/persistence';
 import { sanitizeFileName } from '../domain/imageExport';
@@ -25,11 +25,19 @@ import { getKatexCssWithFonts } from './katexAssets';
 import LatexEditor, { type CursorPosition } from './LatexEditor';
 import CommandPalette from './CommandPalette';
 import FileViewer, { type ViewerFile } from './FileViewer';
-import DocumentWorkspace from './DocumentWorkspace';
+import DocumentWorkspaceView from './workbench/DocumentWorkspaceView';
+import PanelHeader from './components/PanelHeader';
+import SegmentedControl from './components/SegmentedControl';
+import NoticeBar from './components/NoticeBar';
+import { useDocumentWorkspace } from './useDocumentWorkspace';
+import { hasUnsavedDocumentWork } from '../domain/documentSession';
 import ImportSettings from './ImportSettings';
 import ImportReview from './ImportReview';
 import { prepareImageForLocalOcr } from './prepareImageForLocalOcr';
 import { useWorkbenchPreferences } from './useWorkbenchPreferences';
+import { useGlobalShortcuts } from './useGlobalShortcuts';
+import { useOverlayStack } from './useOverlayStack';
+import { useProjectHistory } from './useProjectHistory';
 import { useScrollSync } from './useScrollSync';
 import { useSplitResizing } from './useSplitResizing';
 import { FilesModule } from './sidebar/FilesModule';
@@ -50,10 +58,11 @@ function App() {
     const draft = parseDraft(localStorage.getItem(DRAFT_STORAGE_KEY));
     return { project: draft?.project ?? createProject('我的公式集'), restoredAt: draft?.savedAt ?? null };
   });
+  const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>('formulas');
   const {
     splitRatios, splitVertical, isResizing,
     beginResize, workspaceRef
-  } = useSplitResizing();
+  } = useSplitResizing(workspaceMode);
 
   const {
     editorViewRef, previewStageRef,
@@ -66,18 +75,24 @@ function App() {
     splitOrientation, setSplitOrientation,
     importMode, setImportMode,
     themeId, applyTheme,
-    customTemplates, setCustomTemplates
+    customTemplates, setCustomTemplates,
+    layoutMode, setLayoutMode,
+    sidebarModule, setSidebarModule,
+    showFormulaList, setShowFormulaList,
+    activeRibbonTab, setActiveRibbonTab
   } = useWorkbenchPreferences();
-  const [project, setProject] = useState<ProjectFile>(initial.project);
-  const projectRef = useRef(initial.project);
   const [selectedId, setSelectedId] = useState(initial.project.formulas[0].id);
   const [activeCategory, setActiveCategory] = useState<TemplateCategory>('基础');
   const [templateSearch, setTemplateSearch] = useState('');
   const [formulaSearch, setFormulaSearch] = useState('');
   const [showTemplates, setShowTemplates] = useState(false);
-  const [showFormulaList, setShowFormulaList] = useState(true);
   const [message, setMessage] = useState(initial.restoredAt ? `已恢复 ${formatSavedAt(initial.restoredAt)} 的未保存编辑` : '已保存到本地');
   const [autoSavedAt, setAutoSavedAt] = useState<string | null>(initial.restoredAt);
+  const {
+    project, projectRef,
+    commit: commitProject, replace: replaceProject,
+    undo, redo
+  } = useProjectHistory({ initial: initial.project, selectedId, onSelect: setSelectedId, onMessage: setMessage });
 
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState('');
@@ -97,27 +112,26 @@ function App() {
 
   const [activeImport, setActiveImport] = useState<{ name: string; stage: string; percent: number } | null>(null);
   const [pendingImport, setPendingImport] = useState<{ formulas: FormulaItem[]; report: string[] } | null>(null);
-  const [showSymbols, setShowSymbols] = useState(false);
   const [activeSymbolCategory, setActiveSymbolCategory] = useState(SYMBOL_CATEGORIES[0]);
   const [symbolPaletteMode, setSymbolPaletteMode] = useState<'symbols' | 'templates'>('symbols');
-  const [activeRibbonTab, setActiveRibbonTab] = useState<RibbonTab>('start');
-  const [layoutMode, setLayoutMode] = useState<LayoutMode>('split');
-  const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>('formulas');
   const [documentDirty, setDocumentDirty] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isPreviewEditing, setIsPreviewEditing] = useState(false);
   const [previewDraft, setPreviewDraft] = useState('');
   /** 字号输入过程中保留原始文本，避免输入 20 时被即时钳制成 6；null 表示跟随当前公式字号 */
   const [fontSizeDraft, setFontSizeDraft] = useState<string | null>(null);
-  const [sidebarModule, setSidebarModule] = useState<SidebarModule>('formulas');
+  // 整文档工作区与公式工作台共用同一套骨架，会话状态提升到 App 以便命令区、标题栏与状态栏直接消费
+  const documents = useDocumentWorkspace({ onDirtyChange: setDocumentDirty, onExtractFormulas: extractDocumentFormulas });
+  const documentsUnsaved = hasUnsavedDocumentWork(documents.session, documents.previousSession);
+  const documentsCanSave = Boolean(documents.session && documents.session.mode !== 'readonly');
 
   const importRef = useRef<HTMLInputElement>(null);
   const openFileRef = useRef<HTMLInputElement>(null);
   const folderRef = useRef<HTMLInputElement>(null);
-  const historyRef = useRef<ProjectFile[]>([]);
-  const redoRef = useRef<ProjectFile[]>([]);
   const themePopoverRef = useRef<HTMLDivElement>(null);
+  const themeTriggerRef = useRef<HTMLButtonElement>(null);
   const templateDrawerRef = useRef<HTMLElement>(null);
+  const templateTriggerRef = useRef<HTMLButtonElement>(null);
   const dragIdRef = useRef<string | null>(null);
   /** 右侧预览正在编辑哪条公式；切换选中项时用它判断是否需要放弃草稿 */
   const previewEditIdRef = useRef<string | null>(null);
@@ -162,60 +176,15 @@ function App() {
     return () => window.clearTimeout(timer);
   }, [project]);
 
-  // Esc 逐层关闭浮层（命令面板自己处理 Esc）
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || paletteOpen) return;
-      if (pendingImport) {
-        setPendingImport(null);
-        return;
-      }
-      if (viewer) {
-        setViewer(null);
-        return;
-      }
-      if (showOcrSettings) {
-        setShowOcrSettings(false);
-        return;
-      }
-      if (showThemePicker) {
-        setShowThemePicker(false);
-        return;
-      }
-      if (showTemplates) {
-        setShowTemplates(false);
-        return;
-      }
-      if (showSymbols) setShowSymbols(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [paletteOpen, pendingImport, viewer, showOcrSettings, showThemePicker, showTemplates, showSymbols]);
-
-  // 点击浮层外部即关闭
-  useEffect(() => {
-    if (!showThemePicker && !showTemplates) return;
-    const onPointerDown = (event: PointerEvent) => {
-      const target = event.target as Node;
-      if (showThemePicker && !themePopoverRef.current?.contains(target)) setShowThemePicker(false);
-      if (showTemplates && !templateDrawerRef.current?.contains(target)) setShowTemplates(false);
-    };
-    document.addEventListener('pointerdown', onPointerDown);
-    return () => document.removeEventListener('pointerdown', onPointerDown);
-  }, [showThemePicker, showTemplates]);
-
-  useEffect(() => {
-    if (workspaceMode === 'documents') return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k') return;
-      event.preventDefault();
-      setPaletteOpen((open) => !open);
-      setPaletteQuery('');
-      setPaletteIndex(0);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [workspaceMode]);
+  // 浮层栈：越靠后的条目越靠上，Esc 与外部点击只作用于最顶层（命令面板自行处理 Esc）
+  useOverlayStack([
+    { id: 'templates', open: showTemplates, onClose: () => setShowTemplates(false), containerRef: templateDrawerRef, triggerRef: templateTriggerRef },
+    { id: 'theme', open: showThemePicker, onClose: () => setShowThemePicker(false), containerRef: themePopoverRef, triggerRef: themeTriggerRef },
+    { id: 'ocr-settings', open: showOcrSettings, onClose: () => setShowOcrSettings(false) },
+    { id: 'viewer', open: Boolean(viewer), onClose: () => setViewer(null) },
+    { id: 'import-review', open: Boolean(pendingImport), onClose: () => setPendingImport(null) },
+    { id: 'palette', open: paletteOpen, onClose: () => setPaletteOpen(false), handlesEscape: true }
+  ]);
 
 
   const selected = project.formulas.find((formula) => formula.id === selectedId) ?? project.formulas[0];
@@ -233,7 +202,6 @@ function App() {
     restorePreviewScroll(preview.html);
   }, [preview.html, restorePreviewScroll]);
 
-  const formulaScale = getFormulaScale(selected.latex);
   const visibleFormulas = project.formulas.filter((formula) => `${formula.name} ${formula.latex}`.toLowerCase().includes(formulaSearch.toLowerCase()));
   // 必须 memo：allTemplates 若每次渲染新建引用，下面的 paletteHits useMemo 永远不会命中，
   // 命令面板每敲一个字符都会重建全部数据源并全量重跑搜索
@@ -273,35 +241,6 @@ function App() {
 
   function patchSelected(patch: Partial<Pick<FormulaItem, 'name' | 'latex' | 'displayMode' | 'style' | 'tags'>>) {
     commitProject((current) => updateFormula(current, selected.id, patch));
-  }
-
-  function commitProject(update: ProjectFile | ((current: ProjectFile) => ProjectFile)) {
-    const current = projectRef.current;
-    const next = typeof update === 'function' ? update(current) : update;
-    historyRef.current = [...historyRef.current.slice(-49), current];
-    redoRef.current = [];
-    projectRef.current = next;
-    setProject(next);
-  }
-
-  function undo() {
-    const previous = historyRef.current.pop();
-    if (!previous) return setMessage('没有可撤销的操作');
-    redoRef.current.push(projectRef.current);
-    projectRef.current = previous;
-    setProject(previous);
-    setSelectedId(previous.formulas.some((formula) => formula.id === selectedId) ? selectedId : previous.formulas[0].id);
-    setMessage('已撤销');
-  }
-
-  function redo() {
-    const next = redoRef.current.pop();
-    if (!next) return setMessage('没有可重做的操作');
-    historyRef.current.push(projectRef.current);
-    projectRef.current = next;
-    setProject(next);
-    setSelectedId(next.formulas.some((formula) => formula.id === selectedId) ? selectedId : next.formulas[0].id);
-    setMessage('已重做');
   }
 
   function insertTemplate(latex: string, name: string) {
@@ -359,7 +298,8 @@ function App() {
 
   function selectRibbonTab(tab: RibbonTab) {
     setActiveRibbonTab(tab);
-    if (tab === 'templates') setShowTemplates(true);
+    // 模板抽屉只属于「模板」标签页，切换到其他标签页时收起，避免遮挡工作区
+    setShowTemplates(tab === 'templates');
   }
 
   function changeLayout(mode: LayoutMode) {
@@ -417,7 +357,6 @@ function App() {
 
   function switchSidebarModule(module: SidebarModule) {
     setSidebarModule(module);
-    setShowSymbols(false);
     if (module === 'templates') setShowTemplates(false);
     if (module === 'modeling') {
       setActiveCategory('数学建模');
@@ -443,11 +382,8 @@ function App() {
     const name = window.prompt('新公式集名称', '未命名公式集');
     if (name === null) return;
     const next = createProject(name.trim() || '未命名公式集');
-    historyRef.current = [];
-    redoRef.current = [];
-    projectRef.current = next;
     setBatchIds([]);
-    setProject(next);
+    replaceProject(next);
     setSelectedId(next.formulas[0].id);
     setMessage(`已新建公式集：${next.title}（${next.formulas.length} 条示例公式）`);
   }
@@ -621,11 +557,8 @@ function App() {
 
   function applyOpenedProject(raw: unknown, recent?: string[]) {
     const opened = parseProject(raw);
-    historyRef.current = [];
-    redoRef.current = [];
-    projectRef.current = opened;
     setBatchIds([]);
-    setProject(opened);
+    replaceProject(opened);
     setSelectedId(opened.formulas[0].id);
     if (recent) setRecentProjects(recent);
     setMessage(`项目已打开：${opened.title}（${opened.formulas.length} 条公式）`);
@@ -822,27 +755,6 @@ function App() {
     }
   }
 
-  const pasteRef = useRef(pasteFormulaFromClipboard);
-  pasteRef.current = pasteFormulaFromClipboard;
-
-  useEffect(() => {
-    // 文档工作区有自己的编辑器与粘贴语义，不能把 Ctrl+Shift+V 抢成公式导入；
-    // 普通输入框/富文本里也应保留系统粘贴，仅在公式工作台或 LaTeX 编辑器中接管。
-    if (workspaceMode === 'documents') return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (!((event.ctrlKey || event.metaKey) && event.shiftKey) || event.key.toLowerCase() !== 'v') return;
-      const target = event.target;
-      if (target instanceof HTMLElement) {
-        const inPlainField = Boolean(target.closest('input, textarea, select')) || (target.isContentEditable && !target.closest('.cm-editor'));
-        if (inPlainField) return;
-      }
-      event.preventDefault();
-      void pasteRef.current();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [workspaceMode]);
-
   async function openFileViewer() {
     const api = window.desktop;
     if (!api) return setMessage('桌面模式下可查看文件');
@@ -886,27 +798,30 @@ function App() {
     });
   }
 
-  function handleKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
-    if (workspaceMode === 'documents') return;
-    const modifier = event.ctrlKey || event.metaKey;
-    if (!modifier) return;
-    const key = event.key.toLowerCase();
-    // 输入框、富文本和代码编辑器有自己的撤销栈，项目级撤销只处理其他区域。
-    const target = event.target;
-    const inEditable = target instanceof HTMLElement
-      && Boolean(target.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""]'));
-    if (key === 'enter') { event.preventDefault(); if (isPreviewEditing) finishPreviewEdit(); else void copyAs(copyFormat); }
-    if (key === 's') { event.preventDefault(); void saveProject(); }
-    if (key === 'o') { event.preventDefault(); void openProject(); }
-    if (key === 'n') { event.preventDefault(); createNewProject(); }
-    if (key === 'z' && !event.shiftKey && !inEditable) { event.preventDefault(); undo(); }
-    if ((key === 'y' || (key === 'z' && event.shiftKey)) && !inEditable) { event.preventDefault(); redo(); }
-  }
+  // 全局快捷键：作用域按工作区模式隔离，可编辑目标按各自语义豁免。
+  // 文档模式的 Ctrl+S / Ctrl+O 只在这里注册一次，文档 hook 不再自带监听器。
+  useGlobalShortcuts(workspaceMode, [
+    { key: 'k', scope: 'formulas', editable: true, run: () => { setPaletteOpen((open) => !open); setPaletteQuery(''); setPaletteIndex(0); } },
+    { key: 'enter', scope: 'formulas', editable: true, run: () => { if (isPreviewEditing) finishPreviewEdit(); else void copyAs(copyFormat); } },
+    { key: 's', scope: 'formulas', editable: true, run: () => { void saveProject(); } },
+    { key: 'o', scope: 'formulas', editable: true, run: () => { void openProject(); } },
+    { key: 'n', scope: 'formulas', editable: true, run: () => { createNewProject(); } },
+    // 输入框、富文本和代码编辑器有自己的撤销栈，项目级撤销只处理其他区域
+    { key: 'z', scope: 'formulas', run: () => { undo(); } },
+    { key: 'z', shift: true, scope: 'formulas', run: () => { redo(); } },
+    { key: 'y', scope: 'formulas', run: () => { redo(); } },
+    // 文档工作区有自己的粘贴语义；普通输入框里保留系统粘贴，仅在公式工作台或 LaTeX 编辑器中接管
+    { key: 'v', shift: true, scope: 'formulas', editable: 'code-editor', run: () => { void pasteFormulaFromClipboard(); } },
+    { key: 's', scope: 'documents', editable: true, run: () => { void documents.saveDocument(); } },
+    { key: 'o', scope: 'documents', editable: true, run: () => { void documents.openDocument(); } }
+  ]);
 
   function switchWorkspace(next: WorkspaceMode) {
     // 文档工作区始终保持挂载（用 hidden 隐藏），切换不会丢失任何内容，
     // 因此这里不需要确认框——弹窗只会让用户误以为改动会被丢弃。
     setWorkspaceMode(next);
+    // 文档模式只有「开始 / 视图」两页，落到其它页会显示空命令区
+    if (next === 'documents' && activeRibbonTab !== 'view') setActiveRibbonTab('start');
     setShowTemplates(false);
     setPaletteOpen(false);
     setViewer(null);
@@ -916,12 +831,33 @@ function App() {
     await importFileEntries([{ name, size: bytes.byteLength, readBytes: async () => new Uint8Array(bytes) }], true);
   }
 
+  // 视图命令与状态栏布局控件在两种工作区模式下共用
+  const viewTools = (
+    <div className="tool-group">
+      {workspaceMode === 'formulas' && <Button appearance="subtle" icon={<PanelLeft size={16} />} onClick={() => setShowFormulaList((value) => !value)}>{showFormulaList ? '隐藏公式列表' : '显示公式列表'}</Button>}
+      <Button appearance="subtle" icon={<PanelRightClose size={16} />} onClick={() => changeLayout('editor')}>展开编辑</Button>
+      <Button appearance="subtle" icon={<PanelLeftClose size={16} />} onClick={() => changeLayout('preview')}>展开预览</Button>
+      <Button appearance="subtle" icon={<Columns2 size={16} />} onClick={() => changeLayout('split')}>恢复分屏</Button>
+      <Button appearance="subtle" icon={splitOrientation === 'vertical' ? <Rows2 size={16} /> : <Columns2 size={16} />} onClick={toggleOrientation}>{splitOrientation === 'vertical' ? '左右分屏' : '上下分屏'}</Button>
+      <Button appearance="subtle" icon={isFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />} onClick={toggleFullscreen}>{isFullscreen ? '退出全屏' : '全屏'}</Button>
+    </div>
+  );
+
+  const viewControls = (
+    <div className="view-controls">
+      <SegmentedControl ariaLabel="窗口布局" value={layoutMode} onChange={changeLayout} options={[{ value: 'editor', label: '编辑' }, { value: 'split', label: <><Columns2 size={12} />分屏</> }, { value: 'preview', label: '预览' }]} />
+      <button type="button" className="view-controls-action" onClick={toggleFullscreen}>{isFullscreen ? <Minimize2 size={12} /> : <Maximize2 size={12} />}{isFullscreen ? '退出全屏' : '全屏'}</button>
+    </div>
+  );
+
   return (
-    <div className="app-shell" data-theme={themeId} data-workspace={workspaceMode} onKeyDown={handleKeyDown} onDragOver={(event) => { if (event.dataTransfer?.types?.includes('Files')) event.preventDefault(); }} onDrop={(event) => { event.preventDefault(); if (workspaceMode === 'formulas' && event.dataTransfer?.files?.length) void importDroppedFiles(event); }}>
+    <FluentProvider theme={themeId === 'black' ? webDarkTheme : webLightTheme}>
+    <div className="app-shell" data-theme={themeId} data-workspace={workspaceMode} onDragOver={(event) => { if (event.dataTransfer?.types?.includes('Files')) event.preventDefault(); }} onDrop={(event) => { event.preventDefault(); if (workspaceMode === 'formulas' && event.dataTransfer?.files?.length) void importDroppedFiles(event); }}>
       <header className="titlebar">
         <div className="brand"><div className="brand-mark">∑</div><div><div className="brand-title">公式工作台</div><div className="brand-subtitle">LaTeX → Word</div></div></div>
-        <div className="workspace-switch" role="tablist" aria-label="工作区"><button role="tab" aria-selected={workspaceMode === 'formulas'} className={workspaceMode === 'formulas' ? 'active' : ''} onClick={() => switchWorkspace('formulas')}>公式工作台</button><button role="tab" aria-selected={workspaceMode === 'documents'} className={workspaceMode === 'documents' ? 'active' : ''} onClick={() => switchWorkspace('documents')}>文档工作区{documentDirty ? ' ·' : ''}</button></div>
-        <div className="title-actions"><Tooltip relationship="label" content="主题"><Button appearance="subtle" icon={<Settings2 size={16} />} onClick={() => setShowThemePicker((value) => !value)} /></Tooltip><Tooltip relationship="label" content="公式模板"><Button appearance="subtle" icon={<MoreHorizontal size={17} />} aria-label="更多" onClick={() => setShowTemplates(true)} /></Tooltip></div>
+        <SegmentedControl className="workspace-switch" role="tablist" ariaLabel="工作区" size="md" value={workspaceMode} onChange={switchWorkspace} options={[{ value: 'formulas', label: '公式工作台' }, { value: 'documents', label: `文档工作区${documentDirty ? ' ·' : ''}` }]} />
+        {workspaceMode === 'documents' && <div className="document-title"><span className="document-title-name">{documents.session?.name ?? '未打开文档'}</span>{documentsUnsaved && <span className="document-unsaved-dot" title="未保存更改" />}<span className="document-title-meta">{documents.session ? `${documents.session.format.toUpperCase()} · ${documents.session.path ?? '新建副本'}` : '整份文档编辑、预览与格式适配'}</span></div>}
+        <div className="title-actions"><Tooltip relationship="label" content="主题"><Button ref={themeTriggerRef} appearance="subtle" icon={<Settings2 size={16} />} onClick={() => setShowThemePicker((value) => !value)} /></Tooltip></div>
         {showThemePicker && <div className="theme-popover" ref={themePopoverRef}><div className="theme-popover-title">主题色</div><div className="theme-options">{THEMES.map((theme) => <button key={theme.id} className={`theme-option ${themeId === theme.id ? 'selected' : ''}`} onClick={() => selectTheme(theme.id)}><span className="theme-swatch" style={{ background: theme.color }} /><span>{theme.name}</span>{themeId === theme.id && <span className="theme-check">✓</span>}</button>)}</div><div className="theme-tip">主题色会同步应用到边框、按钮和选中状态</div></div>}
       </header>
 
@@ -931,21 +867,36 @@ function App() {
 
       <nav className="commandbar">
       <div className="ribbon">
-        <div className="ribbon-tabs"><button className={activeRibbonTab === 'start' ? 'active' : ''} onClick={() => selectRibbonTab('start')}>开始</button><button className={activeRibbonTab === 'insert' ? 'active' : ''} onClick={() => selectRibbonTab('insert')}>插入</button><button className={activeRibbonTab === 'templates' ? 'active' : ''} onClick={() => selectRibbonTab('templates')}>模板</button><button className={activeRibbonTab === 'export' ? 'active' : ''} onClick={() => selectRibbonTab('export')}>导出</button><button className={activeRibbonTab === 'view' ? 'active' : ''} onClick={() => selectRibbonTab('view')}>视图</button><div className="compat-pill"><span className="compat-dot" />Word 可编辑</div></div>
+        <div className="ribbon-tabs">{workspaceMode === 'documents' ? <><button className={activeRibbonTab === 'start' ? 'active' : ''} onClick={() => selectRibbonTab('start')}>开始</button><button className={activeRibbonTab === 'view' ? 'active' : ''} onClick={() => selectRibbonTab('view')}>视图</button></> : <><button className={activeRibbonTab === 'start' ? 'active' : ''} onClick={() => selectRibbonTab('start')}>开始</button><button className={activeRibbonTab === 'insert' ? 'active' : ''} onClick={() => selectRibbonTab('insert')}>插入</button><button className={activeRibbonTab === 'templates' ? 'active' : ''} onClick={() => selectRibbonTab('templates')}>模板</button><button className={activeRibbonTab === 'export' ? 'active' : ''} onClick={() => selectRibbonTab('export')}>导出</button><button className={activeRibbonTab === 'view' ? 'active' : ''} onClick={() => selectRibbonTab('view')}>视图</button></>}<div className="compat-pill"><span className="compat-dot" />Word 可编辑</div></div>
         <div className="ribbon-tools">
-          {(activeRibbonTab === 'start' || activeRibbonTab === 'insert') && <div className="tool-group">
+          {workspaceMode === 'documents' && activeRibbonTab === 'start' && <>
+            <div className="tool-group">
+              <Button appearance="subtle" icon={<FolderOpen size={16} />} onClick={() => { void documents.openDocument(); }} disabled={documents.busy}>打开文档</Button>
+              <Button appearance="subtle" icon={<Download size={16} />} onClick={() => { void documents.saveDocument(); }} disabled={documents.busy || !documentsCanSave}>保存</Button>
+              <Button appearance="subtle" icon={<FileText size={16} />} onClick={() => { void documents.saveAs(); }} disabled={documents.busy || !documentsCanSave}>另存为</Button>
+            </div>
+            <div className="tool-separator" />
+            <div className="tool-group">
+              <Button appearance="subtle" icon={<Sigma size={16} />} onClick={() => { void documents.extractFormulas(); }} disabled={documents.busy}>提取公式到工作台</Button>
+              {documents.previousSession?.mode === 'pdf-annotation' && <Button appearance="subtle" icon={<Undo2 size={16} />} onClick={documents.restorePreviousDocument} disabled={documents.busy}>返回原 PDF</Button>}
+            </div>
+          </>}
+          {workspaceMode === 'formulas' && <>
+          {activeRibbonTab === 'start' && <div className="tool-group">
             <Button appearance="subtle" icon={<FilePlus2 size={16} />} onClick={createNewProject}>新建</Button>
             <Button appearance="subtle" icon={<FolderOpen size={16} />} onClick={openProject}>打开项目</Button>
             <Button appearance="subtle" icon={<FileText size={16} />} onClick={() => openFileRef.current?.click()}>打开文件</Button>
             <Button appearance="subtle" icon={<Upload size={16} />} onClick={() => importRef.current?.click()}>批量导入</Button>
             <Button appearance="subtle" icon={<Download size={16} />} onClick={saveProject}>保存</Button>
           </div>}
-          {(activeRibbonTab === 'start' || activeRibbonTab === 'insert') && <div className="tool-separator" />}
-          {(activeRibbonTab === 'start' || activeRibbonTab === 'view') && <div className="tool-group"><Button appearance="subtle" icon={<Undo2 size={16} />} onClick={undo}>撤销</Button><Button appearance="subtle" icon={<Redo2 size={16} />} onClick={redo}>重做</Button></div>}
           {activeRibbonTab === 'start' && <div className="tool-separator" />}
-          {(activeRibbonTab === 'insert' || activeRibbonTab === 'templates') && <div className="tool-group"><Button appearance="subtle" icon={<Plus size={16} />} onClick={addFormula}>插入公式</Button><Button appearance="subtle" icon={<Sigma size={16} />} onClick={() => switchSidebarModule('symbols')}>数学符号</Button><Button appearance="subtle" icon={<BookOpen size={16} />} onClick={() => switchSidebarModule('templates')}>打开模板</Button><Button appearance="subtle" icon={<WandSparkles size={16} />} onClick={addCustomTemplate}>新建模板</Button></div>}
-          {(activeRibbonTab === 'export' || activeRibbonTab === 'start') && <div className="tool-group"><Button appearance="subtle" icon={<ClipboardPaste size={16} />} onClick={() => void pasteFormulaFromClipboard()} title="Ctrl/⌘ + Shift + V，支持 Word 公式（MathML）与 LaTeX 源码">粘贴公式</Button><Button appearance="subtle" icon={<Copy size={16} />} onClick={() => void copyAs(copyFormat)}>复制{currentCopyLabel}</Button><Button appearance="subtle" icon={<Download size={16} />} onClick={exportDocx}>导出 DOCX</Button>{activeRibbonTab === 'export' && <><Dropdown size="small" className="copy-format-dropdown" value={currentCopyLabel} onOptionSelect={(_, data) => setCopyFormat(data.optionValue as CopyFormat)}>{COPY_FORMATS.map((format) => <Option key={format.id} value={format.id}>{format.label}</Option>)}</Dropdown><Button appearance="subtle" icon={<FileImage size={16} />} onClick={() => void saveImage('svg')}>存为 SVG</Button><Button appearance="subtle" icon={<ImageDown size={16} />} onClick={() => void saveImage('png')}>存为 PNG</Button></>}</div>}
-          {activeRibbonTab === 'view' && <div className="tool-group"><Button appearance="subtle" icon={<PanelLeft size={16} />} onClick={() => setShowFormulaList((value) => !value)}>{showFormulaList ? '隐藏公式列表' : '显示公式列表'}</Button><Button appearance="subtle" icon={<BookOpen size={16} />} onClick={() => setShowTemplates((value) => !value)}>{showTemplates ? '关闭模板面板' : '打开模板面板'}</Button><Button appearance="subtle" icon={<PanelRightClose size={16} />} onClick={() => changeLayout('editor')}>展开编辑</Button><Button appearance="subtle" icon={<PanelLeftClose size={16} />} onClick={() => changeLayout('preview')}>展开预览</Button><Button appearance="subtle" icon={<Columns2 size={16} />} onClick={() => changeLayout('split')}>恢复分屏</Button><Button appearance="subtle" icon={splitOrientation === 'vertical' ? <Rows2 size={16} /> : <Columns2 size={16} />} onClick={toggleOrientation}>{splitOrientation === 'vertical' ? '左右分屏' : '上下分屏'}</Button><Button appearance="subtle" icon={isFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />} onClick={toggleFullscreen}>{isFullscreen ? '退出全屏' : '全屏'}</Button><Button appearance="subtle" icon={<Settings2 size={16} />} onClick={() => setShowThemePicker(true)}>主题色</Button></div>}
+          {activeRibbonTab === 'start' && <div className="tool-group"><Button appearance="subtle" icon={<Undo2 size={16} />} onClick={undo}>撤销</Button><Button appearance="subtle" icon={<Redo2 size={16} />} onClick={redo}>重做</Button></div>}
+          {activeRibbonTab === 'start' && <div className="tool-separator" />}
+          {activeRibbonTab === 'insert' && <div className="tool-group"><Button appearance="subtle" icon={<Plus size={16} />} onClick={addFormula}>插入公式</Button><Button appearance="subtle" icon={<Sigma size={16} />} onClick={() => switchSidebarModule('symbols')}>数学符号</Button><Button appearance="subtle" icon={<ClipboardPaste size={16} />} onClick={() => void pasteFormulaFromClipboard()} title="Ctrl/⌘ + Shift + V，支持 Word 公式（MathML）与 LaTeX 源码">粘贴公式</Button></div>}
+          {activeRibbonTab === 'templates' && <div className="tool-group"><Button ref={templateTriggerRef} appearance="subtle" icon={<BookOpen size={16} />} onClick={() => setShowTemplates((value) => !value)}>{showTemplates ? '关闭模板面板' : '打开模板面板'}</Button><Button appearance="subtle" icon={<WandSparkles size={16} />} onClick={addCustomTemplate}>新建模板</Button></div>}
+          {(activeRibbonTab === 'export' || activeRibbonTab === 'start') && <div className="tool-group">{activeRibbonTab === 'start' && <Button appearance="subtle" icon={<ClipboardPaste size={16} />} onClick={() => void pasteFormulaFromClipboard()} title="Ctrl/⌘ + Shift + V，支持 Word 公式（MathML）与 LaTeX 源码">粘贴公式</Button>}<Button appearance="subtle" icon={<Copy size={16} />} onClick={() => void copyAs(copyFormat)}>复制{currentCopyLabel}</Button><Button appearance="subtle" icon={<Download size={16} />} onClick={exportDocx}>导出 DOCX</Button>{activeRibbonTab === 'export' && <><Dropdown size="small" className="copy-format-dropdown" value={currentCopyLabel} onOptionSelect={(_, data) => setCopyFormat(data.optionValue as CopyFormat)}>{COPY_FORMATS.map((format) => <Option key={format.id} value={format.id}>{format.label}</Option>)}</Dropdown><Button appearance="subtle" icon={<FileImage size={16} />} onClick={() => void saveImage('svg')}>存为 SVG</Button><Button appearance="subtle" icon={<ImageDown size={16} />} onClick={() => void saveImage('png')}>存为 PNG</Button></>}</div>}
+          </>}
+          {activeRibbonTab === 'view' && viewTools}
         </div>
         <input ref={importRef} type="file" multiple accept={supportedImportAccept()} hidden onChange={importFiles} />
         <input ref={openFileRef} type="file" multiple accept={supportedImportAccept()} hidden onChange={openFileDirectly} />
@@ -953,9 +904,10 @@ function App() {
       </div>
       </nav>
 
-      <div hidden={workspaceMode !== 'documents'} className="document-workspace-overlay"><DocumentWorkspace active={workspaceMode === 'documents'} onDirtyChange={setDocumentDirty} onExtractFormulas={extractDocumentFormulas} /></div>
+      {workspaceMode === 'documents' && documents.session?.warnings.length ? <NoticeBar tone="warning" title="格式提示" className="workspace-notice">{documents.session.warnings.slice(0, 3).join('；')}</NoticeBar> : null}
 
-      <main ref={workspaceRef} className={`workspace ${showFormulaList ? '' : 'sidebar-collapsed'} ${isResizing ? 'is-resizing' : ''}`} data-layout={layoutMode} data-orientation={splitOrientation} style={{ '--sidebar-width': `${splitRatios.sidebar * 100}%`, '--editor-width': `${splitRatios.editor * 100}%`, '--editor-height': `${splitVertical * 100}%` } as React.CSSProperties}>
+      <main ref={workspaceRef} className={`workspace ${workspaceMode === 'formulas' && showFormulaList ? '' : 'sidebar-collapsed'} ${isResizing ? 'is-resizing' : ''}`} data-layout={layoutMode} data-orientation={splitOrientation} style={{ '--sidebar-width': `${splitRatios.sidebar * 100}%`, '--editor-width': `${splitRatios.editor * 100}%`, '--editor-height': `${splitVertical * 100}%` } as React.CSSProperties}>
+        <div className="workspace-tree" hidden={workspaceMode !== 'formulas'}>
         {showFormulaList && <aside className="formula-sidebar">
           <nav className="sidebar-switcher" aria-label="工作区模块">
             <button className={sidebarModule === 'files' ? 'active' : ''} onClick={() => switchSidebarModule('files')} title="文件"><FolderOpen size={16} /><span>文件</span></button>
@@ -976,15 +928,23 @@ function App() {
         </aside>}
 
         <section className="editor-panel">
-          <div className="panel-toolbar editor-toolbar"><div className="panel-actions editor-actions"><Button className="sidebar-toggle-button" appearance="subtle" size="small" icon={showFormulaList ? <ChevronLeft size={15} /> : <PanelLeft size={15} />} onClick={() => setShowFormulaList((value) => !value)} title={showFormulaList ? '收起左侧面板' : '展开左侧面板'} aria-label={showFormulaList ? '收起左侧面板' : '展开左侧面板'} /><div className="panel-title"><FileText size={15} />LaTeX 编辑</div><div className="editor-right-actions"><div className="mode-toggle editor-mode-toggle"><button className={selected.displayMode === 'inline' ? 'active' : ''} onClick={() => patchSelected({ displayMode: 'inline' })}>行内</button><button className={selected.displayMode === 'block' ? 'active' : ''} onClick={() => patchSelected({ displayMode: 'block' })}>块级</button></div>{layoutMode === 'split' ? <Button className="editor-layout-button preview-collapse-button" appearance="subtle" size="small" icon={<PanelRightClose size={15} />} onClick={collapsePreview} title="向右收起预览区" aria-label="向右收起预览区" /> : layoutMode === 'editor' ? <Button className="editor-layout-button preview-expand-button" appearance="subtle" size="small" icon={<PanelRightOpen size={15} />} onClick={() => changeLayout('split')} title="展开预览区" aria-label="展开预览区" /> : null}</div></div></div>
-          {showSymbols && <div className="symbol-palette"><div className="symbol-palette-header"><div><div className="symbol-palette-title"><Sigma size={16} />数学符号</div><div className="symbol-palette-hint">点击符号插入当前光标位置</div></div><button onClick={() => setShowSymbols(false)}>收起</button></div><div className="symbol-palette-body"><div className="symbol-category-list">{SYMBOL_CATEGORIES.map((category) => <button key={category} className={activeSymbolCategory === category ? 'active' : ''} onClick={() => setActiveSymbolCategory(category)}>{category}<span>{symbolCategoryCounts[category] ?? 0}</span></button>)}</div><div className="symbol-grid">{visibleSymbols.map((symbol) => <button key={symbol.id} className={`symbol-button symbol-${symbol.style}`} onClick={() => insertSymbol(symbol)} title={`${symbol.label} · ${symbol.insert.trim()}`}><span className="symbol-glyph">{symbol.label}</span><span className="symbol-code">{symbol.insert.trim()}</span></button>)}</div></div></div>}
+          <PanelHeader
+            leading={<Button className="sidebar-toggle-button" appearance="subtle" size="small" icon={showFormulaList ? <ChevronLeft size={15} /> : <PanelLeft size={15} />} onClick={() => setShowFormulaList((value) => !value)} title={showFormulaList ? '收起左侧面板' : '展开左侧面板'} aria-label={showFormulaList ? '收起左侧面板' : '展开左侧面板'} />}
+            icon={<FileText size={15} />}
+            title="LaTeX 编辑"
+            actions={<>
+              <SegmentedControl className="editor-mode-toggle" ariaLabel="公式显示方式" value={selected.displayMode} onChange={(displayMode) => patchSelected({ displayMode })} options={[{ value: 'inline', label: '行内' }, { value: 'block', label: '块级' }]} />
+              {layoutMode === 'split' ? <Button className="editor-layout-button preview-collapse-button" appearance="subtle" size="small" icon={<PanelRightClose size={15} />} onClick={collapsePreview} title="向右收起预览区" aria-label="向右收起预览区" /> : layoutMode === 'editor' ? <Button className="editor-layout-button preview-expand-button" appearance="subtle" size="small" icon={<PanelRightOpen size={15} />} onClick={() => changeLayout('split')} title="展开预览区" aria-label="展开预览区" /> : null}
+            </>}
+          />
           <LatexEditor value={selected.latex} dark={themeId === 'black'} macros={project.macros} onChange={(value) => patchSelected({ latex: value })} onCreateEditor={(view) => { editorViewRef.current = view; }} onScrollRatio={onEditorScroll} onCursor={setCursor} />
         </section>
 
         <section className="preview-panel">
-          <div className="panel-toolbar">
-            <div className="panel-title"><PanelRight size={16} />实时预览</div>
-            <div className="panel-actions preview-style-controls">
+          <PanelHeader
+            icon={<PanelRight size={16} />}
+            title="实时预览"
+            actions={<div className="preview-style-controls">
               <div className="style-control">
                 <span className="style-label">字体</span>
                 <Dropdown size="small" value={style.fontFamily} selectedOptions={[style.fontFamily]} onOptionSelect={(_, data) => {
@@ -995,14 +955,18 @@ function App() {
               </div>
               <div className="style-control size-control"><span className="style-label">字号</span><input type="number" min="6" max="96" step="0.5" aria-label="公式字号（磅）" value={fontSizeDraft ?? String(style.fontSizePt)} onFocus={() => setFontSizeDraft(String(style.fontSizePt))} onChange={(event) => { const value = event.target.value; setFontSizeDraft(value); const next = Number(value); if (value.trim() !== '' && Number.isFinite(next) && next >= 6 && next <= 96) patchSelected({ style: { ...selected.style, fontSizePt: next } }); }} onBlur={() => { const next = Math.min(96, Math.max(6, Number(fontSizeDraft) || style.fontSizePt)); if (next !== style.fontSizePt) patchSelected({ style: { ...selected.style, fontSizePt: next } }); setFontSizeDraft(null); }} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }} /><span>pt</span></div>
               <Button appearance={isPreviewEditing ? 'primary' : 'subtle'} size="small" icon={isPreviewEditing ? <Check size={14} /> : <Pencil size={14} />} onClick={isPreviewEditing ? finishPreviewEdit : beginPreviewEdit}>{isPreviewEditing ? '完成编辑' : '编辑预览'}</Button>
-            </div>
-          </div>
-          <div className={`preview-stage ${isPreviewEditing ? 'preview-editing' : ''}`} ref={previewStageRef} onScroll={onPreviewScroll} onDoubleClick={isPreviewEditing ? undefined : beginPreviewEdit}>{isPreviewEditing ? <textarea className="preview-latex-editor" value={previewDraft} onChange={(event) => setPreviewDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); cancelPreviewEdit(); } }} autoFocus spellCheck={false} aria-label="右侧预览 LaTeX 编辑器" /> : <div className="formula-preview-scaler" style={{ transform: `scale(${formulaScale})` }}><div className={`formula-preview ${selected.displayMode}`} style={{ fontFamily: style.fontFamily, fontSize: `${style.fontSizePt}pt`, maxWidth: '100%' }}>{preview.ok ? <div dangerouslySetInnerHTML={{ __html: preview.html }} /> : <div className="preview-error"><div>无法渲染公式</div><code>{preview.message}</code></div>}</div></div>}</div>
-          {!preview.ok && <div className="error-banner">{preview.message}</div>}
+            </div>}
+          />
+          <div className={`preview-stage ${isPreviewEditing ? 'preview-editing' : ''}`} ref={previewStageRef} onScroll={onPreviewScroll} onDoubleClick={isPreviewEditing ? undefined : beginPreviewEdit}>{isPreviewEditing ? <textarea className="preview-latex-editor" value={previewDraft} onChange={(event) => setPreviewDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); cancelPreviewEdit(); } }} autoFocus spellCheck={false} aria-label="右侧预览 LaTeX 编辑器" /> : <div className="formula-preview-frame"><div className={`formula-preview ${selected.displayMode}`} style={{ fontFamily: style.fontFamily, fontSize: `${style.fontSizePt}pt` }}>{preview.ok ? <div dangerouslySetInnerHTML={{ __html: preview.html }} /> : <div className="preview-error"><div>无法渲染公式</div><code>{preview.message}</code></div>}</div></div>}</div>
+          {!preview.ok && <NoticeBar tone="danger">{preview.message}</NoticeBar>}
         </section>
         {layoutMode === 'split' && splitOrientation === 'vertical' && <div className="workspace-splitter splitter-horizontal" onPointerDown={() => beginResize('height')} role="separator" aria-label="调整编辑区高度" />}
         {layoutMode === 'split' && showFormulaList && <div className="workspace-splitter splitter-sidebar" onPointerDown={() => beginResize('sidebar')} role="separator" aria-label="调整侧栏宽度" />}
         {layoutMode === 'split' && <div className={`workspace-splitter splitter-editor ${showFormulaList ? '' : 'sidebar-hidden'}`} onPointerDown={() => beginResize('editor')} role="separator" aria-label="调整编辑区和预览区宽度" />}
+        </div>
+        <div className="workspace-tree" hidden={workspaceMode !== 'documents'}>
+          <DocumentWorkspaceView session={documents.session} actions={documents} layoutMode={layoutMode} splitOrientation={splitOrientation} onBeginResize={beginResize} />
+        </div>
       </main>
 
       {showTemplates && <TemplateDrawer activeCategory={activeCategory} visibleTemplates={visibleTemplates} categoryCounts={templateCategoryCounts} search={templateSearch} macros={project.macros} onCategoryChange={setActiveCategory} onSearchChange={setTemplateSearch} onInsert={insertTemplate} onCreate={addCustomTemplate} onClose={() => setShowTemplates(false)} containerRef={templateDrawerRef} />}
@@ -1011,8 +975,9 @@ function App() {
 
       {viewer && <FileViewer files={viewer.files} index={viewer.index} onIndexChange={(index) => setViewer({ files: viewer.files, index })} onClose={() => setViewer(null)} onImport={viewerImport} onCopy={viewerCopy} onOpenExternal={viewerOpenExternal} onShowInFolder={viewerShowInFolder} />}
 
-      <footer className="statusbar"><div className="status-left"><span className="status-ready"><span className="status-dot" />就绪</span><span>{workspaceMode === 'documents' ? documentDirty ? '文档有未保存更改' : '本机文档工作区' : message}</span>{workspaceMode === 'formulas' && <span>{autoSavedAt ? `自动保存 ${formatSavedAt(autoSavedAt)}` : '等待自动保存'}</span>}</div><div className="status-right">{workspaceMode === 'documents' ? <><span>文档编辑</span><span>Ctrl/⌘ + S 保存</span><span className="status-shortcut">Ctrl/⌘ + O 打开</span></> : <><div className="status-editor-meta"><span>LaTeX 数学模式</span><span>UTF-8</span><span className={preview.ok ? 'parse-ok' : 'parse-error'}>{preview.ok ? '✓ 解析成功' : '! 解析错误'}</span></div><span>公式 {project.formulas.findIndex((formula) => formula.id === selected.id) + 1} / {project.formulas.length}</span><span>行 {cursor.line}, 列 {cursor.column}</span><span className="status-shortcut">本地模式</span><span className="status-shortcut">⌘/Ctrl + Enter 复制</span><span className="status-shortcut">⌘/Ctrl + K 搜索</span><div className="view-controls" aria-label="窗口布局"><button className={layoutMode === 'editor' ? 'active' : ''} onClick={() => changeLayout('editor')}>编辑</button><button className={layoutMode === 'split' ? 'active' : ''} onClick={() => changeLayout('split')}><Columns2 size={12} />分屏</button><button className={layoutMode === 'preview' ? 'active' : ''} onClick={() => changeLayout('preview')}>预览</button><button onClick={toggleFullscreen}>{isFullscreen ? <Minimize2 size={12} /> : <Maximize2 size={12} />}{isFullscreen ? '退出全屏' : '全屏'}</button></div></>}</div></footer>
+      <footer className="statusbar"><div className="status-left"><span className="status-ready"><span className={workspaceMode === 'documents' && documents.busy ? 'status-dot is-busy' : 'status-dot'} />就绪</span><span>{workspaceMode === 'documents' ? documents.message : message}</span>{workspaceMode === 'formulas' && <span>{autoSavedAt ? `自动保存 ${formatSavedAt(autoSavedAt)}` : '等待自动保存'}</span>}</div><div className="status-right">{workspaceMode === 'documents' ? <><span>文档编辑</span><span>Ctrl/⌘ + S 保存</span><span className="status-shortcut">Ctrl/⌘ + O 打开</span><span className="status-shortcut">文档内容仅在本机处理</span>{viewControls}</> : <><div className="status-editor-meta"><span>LaTeX 数学模式</span><span>UTF-8</span><span className={preview.ok ? 'parse-ok' : 'parse-error'}>{preview.ok ? '✓ 解析成功' : '! 解析错误'}</span></div><span>公式 {project.formulas.findIndex((formula) => formula.id === selected.id) + 1} / {project.formulas.length}</span><span>行 {cursor.line}, 列 {cursor.column}</span><span className="status-shortcut">本地模式</span><span className="status-shortcut">⌘/Ctrl + Enter 复制</span><span className="status-shortcut">⌘/Ctrl + K 搜索</span>{viewControls}</>}</div></footer>
     </div>
+    </FluentProvider>
   );
 }
 

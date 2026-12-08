@@ -6,6 +6,9 @@
 
 import { MATH_SYMBOLS, MATH_TEMPLATES, SYMBOL_CATEGORIES, type MathSymbol, type MathTemplate } from '../../domain/mathSymbols';
 import { FitMathPreview } from '../FormulaPreviews';
+import PanelHeader from '../components/PanelHeader';
+import SegmentedControl from '../components/SegmentedControl';
+import EmptyState from '../components/EmptyState';
 
 export type SymbolsModuleProps = {
   mode: 'symbols' | 'templates';
@@ -24,14 +27,8 @@ export type SymbolsModuleProps = {
 export function SymbolsModule({ mode, activeCategory, categoryCounts, symbols, onModeChange, onCategoryChange, onInsert, renderSymbol, macros }: SymbolsModuleProps) {
   return (
     <div className="symbols-module">
-      <div className="sidebar-heading">
-        <span>数学符号</span>
-        <span className="module-count">{mode === 'symbols' ? MATH_SYMBOLS.length : MATH_TEMPLATES.length}</span>
-      </div>
-      <div className="symbol-mode-switch">
-        <button className={mode === 'symbols' ? 'active' : ''} onClick={() => onModeChange('symbols')}>基础符号</button>
-        <button className={mode === 'templates' ? 'active' : ''} onClick={() => onModeChange('templates')}>组合模板</button>
-      </div>
+      <PanelHeader variant="sidebar" title="数学符号" meta={<span className="module-count">{mode === 'symbols' ? MATH_SYMBOLS.length : MATH_TEMPLATES.length}</span>} />
+      <SegmentedControl className="symbol-mode-switch" stretch ariaLabel="符号面板模式" value={mode} onChange={onModeChange} options={[{ value: 'symbols', label: '基础符号' }, { value: 'templates', label: '组合模板' }]} />
       {mode === 'symbols' ? (
         <>
           <div className="symbol-category-list">
@@ -42,6 +39,7 @@ export function SymbolsModule({ mode, activeCategory, categoryCounts, symbols, o
             ))}
           </div>
           <div className="sidebar-symbol-grid">
+            {symbols.length === 0 && <EmptyState compact description="该分类下暂无符号" />}
             {symbols.map((symbol) => (
               <button key={symbol.id} className={`symbol-button symbol-${symbol.style}`} onClick={() => onInsert(symbol)} title={`${symbol.label} · ${symbol.insert.trim()}`}>
                 <span className="symbol-glyph" dangerouslySetInnerHTML={{ __html: renderSymbol(symbol.latex) }} />

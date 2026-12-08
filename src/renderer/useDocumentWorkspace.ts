@@ -6,7 +6,7 @@ import { buildRichDocumentExport } from '../domain/richDocument';
 import { openSourceDocument, serializeSourceDocument } from '../domain/sourceDocument';
 import { openDocumentSession } from './openDocumentSession';
 
-type Props = { active: boolean; onDirtyChange: (dirty: boolean) => void; onExtractFormulas: (name: string, bytes: Uint8Array) => Promise<void> };
+type Props = { onDirtyChange: (dirty: boolean) => void; onExtractFormulas: (name: string, bytes: Uint8Array) => Promise<void> };
 
 function editedSession(session: DocumentSession, update: Partial<DocumentSession>): DocumentSession {
   return { ...session, ...update, dirty: true } as DocumentSession;
@@ -16,7 +16,7 @@ function docxTitle(name: string): string {
   return name.replace(/\.[^.]+$/, '') || '文档';
 }
 
-export function useDocumentWorkspace({ active, onDirtyChange, onExtractFormulas }: Props) {
+export function useDocumentWorkspace({ onDirtyChange, onExtractFormulas }: Props) {
   const [session, setSession] = useState<DocumentSession | null>(null);
   const [previousSession, setPreviousSession] = useState<DocumentSession | null>(null);
   const [busy, setBusy] = useState(false);
@@ -192,18 +192,6 @@ export function useDocumentWorkspace({ active, onDirtyChange, onExtractFormulas 
     setPreviousSession(null);
     setMessage(`已返回 ${previousSession.name}`);
   }
-
-  const handleShortcut = useEffectEvent((event: KeyboardEvent) => {
-    if (!(event.ctrlKey || event.metaKey)) return;
-    if (event.key.toLowerCase() === 's') { event.preventDefault(); void saveDocument(); }
-    if (event.key.toLowerCase() === 'o') { event.preventDefault(); void openDocument(); }
-  });
-
-  useEffect(() => {
-    if (!active) return;
-    window.addEventListener('keydown', handleShortcut);
-    return () => window.removeEventListener('keydown', handleShortcut);
-  }, [active]);
 
   return { session, previousSession, busy, message, openDocument, saveDocument, saveAs, extractFormulas, createOcrCopy, restorePreviousDocument, changeSource, changeRichHtml, changePdfAnnotations };
 }

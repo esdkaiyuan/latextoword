@@ -15,8 +15,8 @@ export default function ImportSettings({ configured, busy, onSave, onRemove, onC
   const [appKey, setAppKey] = useState('');
 
   return (
-    <div className="import-settings-backdrop" role="dialog" aria-modal="true" aria-label="文件识别设置">
-      <section className="import-settings">
+    <div className="import-settings-backdrop" role="dialog" aria-modal="true" aria-label="文件识别设置" onMouseDown={onClose}>
+      <section className="import-settings" onMouseDown={(event) => event.stopPropagation()}>
         <header><span><KeyRound size={16} /> 文件识别设置</span><Button appearance="subtle" icon={<X size={16} />} onClick={onClose} aria-label="关闭" /></header>
         <div className="import-settings-body">
           <label>Mathpix app_id<input autoComplete="off" value={appId} onChange={(event) => setAppId(event.target.value)} placeholder={configured ? '已保存，重新填写可更新' : '输入 app_id'} /></label>

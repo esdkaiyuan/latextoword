@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Spinner } from '@fluentui/react-components';
 import { GlobalWorkerOptions, getDocument, type PDFDocumentProxy } from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { extractPdfText } from '../domain/pdfImport';
@@ -7,6 +8,7 @@ import type { PdfSession } from '../domain/documentSession';
 import { observePdfLoad } from '../domain/pdfLoadTask';
 import { adjustPdfZoom, fitPdfPageScale, getPdfZoomShortcut } from '../domain/pdfView';
 import PdfPageCanvas from './PdfPageCanvas';
+import NoticeBar from './components/NoticeBar';
 
 type Props = { session: PdfSession; busy: boolean; onAnnotationsChange: (items: PdfAnnotation[]) => void; onOcrCopy: () => void };
 
@@ -151,9 +153,9 @@ export default function PdfDocumentEditor({ session, busy, onAnnotationsChange, 
         <div className="pdf-page-nav"><button title="Ctrl+0" onClick={() => { setFitReady(false); setFitToPage(true); setFitRequest((current) => current + 1); }}>适合页面</button><button title="Ctrl+-" onClick={() => changeZoom(-0.2)} aria-label="缩小 PDF">−</button><span title="Ctrl+滚轮缩放">{Math.round(zoom * 100)}%</span><button title="Ctrl++" onClick={() => changeZoom(0.2)} aria-label="放大 PDF">+</button><button disabled={!document || pageNumber <= 1} onClick={() => movePage(-1)}>上一页</button><span>{pageNumber} / {document?.numPages ?? '—'}</span><button disabled={!document || pageNumber >= (document?.numPages ?? 0)} onClick={() => movePage(1)}>下一页</button></div>
       </div>
       {matches.length > 0 && <div className="pdf-search-results">{matches.slice(0, 12).map((match, index) => <button key={match.page} onClick={() => navigateToSearchResult(index)}>第 {match.page} 页：{match.text.slice(0, 90)}</button>)}</div>}
-      {error ? <div className="document-error">{error}</div> : null}
+      {error ? <NoticeBar tone="danger">{error}</NoticeBar> : null}
       <div className="pdf-page-scroll" ref={pageScrollRef}>
-        {document && fitReady ? <PdfPageCanvas document={document} pageNumber={pageNumber} scale={zoom} annotations={session.annotations} selectedId={selectedAnnotationId} tool={busy ? null : tool} onAdd={addAnnotation} onMove={moveAnnotation} onSelect={setSelectedAnnotationId} onRenderError={setError} /> : <div className="document-empty">{document ? '正在适配页面大小…' : '正在解析 PDF 页面…'}</div>}
+        {document && fitReady ? <PdfPageCanvas document={document} pageNumber={pageNumber} scale={zoom} annotations={session.annotations} selectedId={selectedAnnotationId} tool={busy ? null : tool} onAdd={addAnnotation} onMove={moveAnnotation} onSelect={setSelectedAnnotationId} onRenderError={setError} /> : <div className="loading-state"><Spinner size="small" /><span>{document ? '正在适配页面大小…' : '正在解析 PDF 页面…'}</span></div>}
       </div>
     </section>
   );

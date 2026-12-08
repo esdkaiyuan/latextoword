@@ -1,5 +1,6 @@
 import { useDeferredValue, useMemo } from 'react';
 import { renderSourcePreview } from '../domain/markdownPreview';
+import PanelHeader from './components/PanelHeader';
 
 type Props = { format: string; source: string };
 
@@ -15,7 +16,7 @@ export default function DocumentPreview({ format, source }: Props) {
   const html = useMemo(() => renderSourcePreview(format, deferredSource), [format, deferredSource]);
   return (
     <section className="document-preview-column" aria-label="文档实时预览">
-      <div className="document-pane-heading"><strong>实时预览</strong><span>{format.toUpperCase()}</span></div>
+      <PanelHeader variant="document" title="实时预览" meta={format.toUpperCase()} />
       {PREVIEW_HINTS[format] && <div className="document-preview-hint">{PREVIEW_HINTS[format]}</div>}
       <article className="document-preview-content" dangerouslySetInnerHTML={{ __html: html }} />
     </section>

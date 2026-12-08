@@ -8,6 +8,7 @@ import { Button, Dropdown, Option } from '@fluentui/react-components';
 import { Download, Eye, FilePlus2, FileText, FolderInput, FolderOpen, Upload } from 'lucide-react';
 import type { ImportMode } from '../../domain/fileCompatibility';
 import { importModeLabel } from '../workbenchOptions';
+import PanelHeader from '../components/PanelHeader';
 
 export type FilesModuleProps = {
   projectTitle: string;
@@ -43,7 +44,7 @@ export function FilesModule(props: FilesModuleProps) {
 
   return (
     <div className="file-module">
-      <div className="sidebar-heading"><span>文件</span></div>
+      <PanelHeader variant="sidebar" title="文件" />
       <div className="file-actions">
         <Button appearance="subtle" icon={<FilePlus2 size={16} />} onClick={onCreateProject}>新建项目</Button>
         <Button appearance="subtle" icon={<FolderOpen size={16} />} onClick={onOpenProject}>打开项目</Button>

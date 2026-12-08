@@ -5,7 +5,10 @@
  */
 
 import { Button } from '@fluentui/react-components';
-import { Copy, Download, Plus, Search, Trash2, WandSparkles } from 'lucide-react';
+import { Copy, Download, Plus, Trash2, WandSparkles } from 'lucide-react';
+import PanelHeader from '../components/PanelHeader';
+import SearchField from '../components/SearchField';
+import EmptyState from '../components/EmptyState';
 import { BUILT_IN_TEMPLATES, type TemplateItem } from '../../domain/templates';
 import type { FormulaItem } from '../../domain/project';
 
@@ -45,14 +48,8 @@ export function FormulaListModule(props: FormulaListModuleProps) {
 
   return (
     <div className="formula-module">
-      <div className="sidebar-heading">
-        <span>公式集合</span>
-        <Button appearance="subtle" size="small" icon={<Plus size={15} />} onClick={onAddFormula} />
-      </div>
-      <div className="sidebar-search">
-        <Search size={14} />
-        <input placeholder="搜索公式、分类或 LaTeX" value={search} onChange={(event) => onSearchChange(event.target.value)} />
-      </div>
+      <PanelHeader variant="sidebar" title="公式集合" actions={<Button appearance="subtle" size="small" icon={<Plus size={15} />} onClick={onAddFormula} />} />
+      <SearchField value={search} onChange={onSearchChange} placeholder="搜索公式、分类或 LaTeX" />
       {batchIds.length > 0 && (
         <div className="batch-bar">
           <span className="batch-count">已选 {batchIds.length} 条</span>
@@ -68,6 +65,7 @@ export function FormulaListModule(props: FormulaListModuleProps) {
       <div className="formula-collection-scroll">
         <div className="collection-section-title">当前项目 · {formulas.length}</div>
         <div className="formula-list project-formula-list">
+          {visibleFormulas.length === 0 && <EmptyState compact description={search ? '没有匹配的公式' : '项目里还没有公式'} />}
           {visibleFormulas.map((formula) => (
             <button
               key={formula.id}
@@ -88,6 +86,7 @@ export function FormulaListModule(props: FormulaListModuleProps) {
         </div>
         <div className="collection-section-title builtin-title">内置公式库 · {visibleCatalog.length}</div>
         <div className="formula-catalog-list">
+          {visibleCatalog.length === 0 && <EmptyState compact description="内置公式库中没有匹配项" />}
           {visibleCatalog.map((template) => (
             <button key={template.id} className="formula-catalog-item" onClick={() => onInsertTemplate(template.latex, template.name)}>
               <span className="catalog-preview" dangerouslySetInnerHTML={{ __html: renderSymbol(template.latex) }} />

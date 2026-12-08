@@ -1,5 +1,6 @@
 import { useDeferredValue, useMemo } from 'react';
 import { renderRichDocumentPreview } from '../domain/richDocument';
+import PanelHeader from './components/PanelHeader';
 
 type Props = { html: string };
 
@@ -9,7 +10,7 @@ export default function RichDocumentPreview({ html }: Props) {
   const rendered = useMemo(() => renderRichDocumentPreview(deferredHtml), [deferredHtml]);
   return (
     <section className="document-preview-column" aria-label="Word 文档预览">
-      <div className="document-pane-heading"><strong>文档预览</strong><span>转换预览</span></div>
+      <PanelHeader variant="document" title="文档预览" meta="转换预览" />
       <article className="document-preview-content" dangerouslySetInnerHTML={{ __html: rendered }} />
     </section>
   );

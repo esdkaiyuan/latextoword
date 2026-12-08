@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import CodeMirror from '@uiw/react-codemirror';
 import { markdown } from '@codemirror/lang-markdown';
+import PanelHeader from './components/PanelHeader';
 
 type Props = { value: string; format: string; readOnly: boolean; onChange: (value: string) => void };
 
@@ -15,7 +16,7 @@ export default function SourceDocumentEditor({ value, format, readOnly, onChange
   const extensions = useMemo(() => sourceExtensions(format), [format]);
   return (
     <section className="document-editor-column" aria-label="文档编辑区">
-      <div className="document-pane-heading"><strong>源码编辑</strong><span>{value.length.toLocaleString()} 字符</span></div>
+      <PanelHeader variant="document" title="源码编辑" meta={`${value.length.toLocaleString()} 字符`} />
       <div className="document-source-editor">
         <CodeMirror value={value} height="100%" extensions={extensions} onChange={onChange} readOnly={readOnly} basicSetup={BASIC_SETUP} aria-label="整份文档源码" />
       </div>

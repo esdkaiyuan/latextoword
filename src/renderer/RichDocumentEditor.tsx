@@ -6,6 +6,7 @@ import { TableKit } from '@tiptap/extension-table';
 import { Link } from '@tiptap/extension-link';
 import Image from '@tiptap/extension-image';
 import katex from 'katex';
+import PanelHeader from './components/PanelHeader';
 
 type Props = { id: string; html: string; readOnly: boolean; onChange: (html: string) => void };
 
@@ -148,7 +149,7 @@ export default function RichDocumentEditor({ id, html, readOnly, onChange }: Pro
 
   return (
     <section className="document-editor-column" aria-label="Word 文档编辑区">
-      <div className="document-pane-heading"><strong>富文本编辑</strong><span>常用段落、标题、列表、表格、图片与 Word 公式</span></div>
+      <PanelHeader variant="document" title="富文本编辑" meta="常用段落、标题、列表、表格、图片与 Word 公式" />
       <div className="rich-editor-toolbar">
         {commandButton(editor, '粗体', () => editor?.chain().focus().toggleBold().run(), editor?.isActive('bold'), readOnly)}
         {commandButton(editor, '斜体', () => editor?.chain().focus().toggleItalic().run(), editor?.isActive('italic'), readOnly)}

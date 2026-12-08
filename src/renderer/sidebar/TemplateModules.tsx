@@ -5,8 +5,10 @@
  */
 
 import { Button } from '@fluentui/react-components';
-import { Search } from 'lucide-react';
 import type { TemplateItem } from '../../domain/templates';
+import PanelHeader from '../components/PanelHeader';
+import SearchField from '../components/SearchField';
+import EmptyState from '../components/EmptyState';
 
 type TemplateListProps = {
   templates: TemplateItem[];
@@ -24,12 +26,10 @@ type TemplatesModuleProps = TemplateListProps & {
 export function TemplatesModule({ templates, search, onSearchChange, onInsert, onOpenDrawer }: TemplatesModuleProps) {
   return (
     <div className="templates-module">
-      <div className="sidebar-heading">
-        <span>公式模板</span>
-        <Button appearance="subtle" size="small" onClick={onOpenDrawer}>展开</Button>
-      </div>
-      <div className="sidebar-search"><Search size={14} /><input placeholder="搜索模板" value={search} onChange={(event) => onSearchChange(event.target.value)} /></div>
+      <PanelHeader variant="sidebar" title="公式模板" actions={<Button appearance="subtle" size="small" onClick={onOpenDrawer}>展开</Button>} />
+      <SearchField value={search} onChange={onSearchChange} placeholder="搜索模板" />
       <div className="sidebar-template-list">
+        {templates.length === 0 && <EmptyState compact description="没有匹配的模板" />}
         {templates.slice(0, 12).map((template) => (
           <button key={template.id} className="sidebar-template-card" onClick={() => onInsert(template.latex, template.name)}>
             <span className="template-mini-glyph">{template.name.slice(0, 1)}</span>
@@ -45,10 +45,11 @@ export function TemplatesModule({ templates, search, onSearchChange, onInsert, o
 export function ModelingModule({ templates, search, onSearchChange, onInsert }: TemplateListProps) {
   return (
     <div className="templates-module modeling-module">
-      <div className="sidebar-heading"><span>数学建模公式</span><span className="module-count">{templates.length}</span></div>
-      <div className="sidebar-search"><Search size={14} /><input placeholder="搜索建模公式" value={search} onChange={(event) => onSearchChange(event.target.value)} /></div>
+      <PanelHeader variant="sidebar" title="数学建模公式" meta={<span className="module-count">{templates.length}</span>} />
+      <SearchField value={search} onChange={onSearchChange} placeholder="搜索建模公式" />
       <div className="modeling-intro">优化、微分方程、统计推断、数值计算与运筹学</div>
       <div className="sidebar-template-list">
+        {templates.length === 0 && <EmptyState compact description="没有匹配的建模公式" />}
         {templates.map((template) => (
           <button key={template.id} className="sidebar-template-card modeling-card" onClick={() => onInsert(template.latex, template.name)}>
             <span className="template-mini-glyph">{template.name.slice(0, 1)}</span>
