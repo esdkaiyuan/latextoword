@@ -1,7 +1,8 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../src/renderer/App';
 import { DRAFT_STORAGE_KEY } from '../src/domain/persistence';
+import { BUILT_IN_TEMPLATES } from '../src/domain/templates';
 
 describe('workbench shell', () => {
   // 未开启 vitest globals，需手动卸载，否则自动保存的定时器会在环境销毁后触发
@@ -19,6 +20,75 @@ describe('workbench shell', () => {
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getAllByText('欧拉恒等式').length).toBeGreaterThan(0);
     expect(within(dialog).getByText('项目')).toBeInTheDocument();
+  });
+
+  it('opens the palette from the titlebar search button', () => {
+    render(<App />);
+
+    fireEvent.click(screen.getByLabelText('打开全局搜索'));
+
+    expect(screen.getByRole('dialog', { name: '全局搜索面板' })).toBeInTheDocument();
+  });
+
+  it('closes the palette with Escape even when focus moved to a result', () => {
+    render(<App />);
+
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    const dialog = screen.getByRole('dialog', { name: '全局搜索面板' });
+    fireEvent.change(screen.getByLabelText('全局搜索'), { target: { value: '欧拉' } });
+    // 焦点移到结果按钮后，Esc 仍应由浮层栈关闭面板
+    within(dialog).getAllByRole('button')[0].focus();
+    fireEvent.keyDown(window, { key: 'Escape' });
+
+    expect(screen.queryByRole('dialog', { name: '全局搜索面板' })).not.toBeInTheDocument();
+  });
+
+  it('keeps editor changes when a preview draft became stale', () => {
+    const { container } = render(<App />);
+    fireEvent.click(screen.getByText('编辑预览'));
+    fireEvent.change(screen.getByLabelText('右侧预览 LaTeX 编辑器'), { target: { value: '\\beta' } });
+
+    // 预览编辑期间从模板抽屉插入模板，等于 LaTeX 编辑器里的公式已被改动
+    const tabs = container.querySelector('.ribbon-tabs') as HTMLElement;
+    fireEvent.click(within(tabs).getByText('模板'));
+    const drawer = container.querySelector('.template-drawer') as HTMLElement;
+    fireEvent.click(within(drawer).getByText(BUILT_IN_TEMPLATES[1].name));
+    fireEvent.click(screen.getByText('完成编辑'));
+
+    expect(screen.getByText('公式已在 LaTeX 编辑器中被修改，已放弃右侧预览草稿')).toBeInTheDocument();
+    expect((container.querySelector('.cm-content') as HTMLElement).textContent).toContain(BUILT_IN_TEMPLATES[1].latex);
+  });
+
+  it('resizes the sidebar splitter with the keyboard', () => {
+    render(<App />);
+    const splitter = screen.getByRole('separator', { name: '调整侧栏宽度' });
+    const before = Number(splitter.getAttribute('aria-valuenow'));
+
+    fireEvent.keyDown(splitter, { key: 'ArrowRight' });
+
+    const after = Number(screen.getByRole('separator', { name: '调整侧栏宽度' }).getAttribute('aria-valuenow'));
+    expect(after).toBe(before + 2);
+  });
+
+  it('reveals the sidebar when opening symbols from the ribbon', () => {
+    const { container } = render(<App />);
+    fireEvent.click(screen.getByLabelText('收起左侧面板'));
+    expect(container.querySelector('.formula-sidebar')).toBeNull();
+
+    fireEvent.click(screen.getByText('插入'));
+    fireEvent.click(screen.getByText('数学符号'));
+
+    const sidebar = container.querySelector('.formula-sidebar') as HTMLElement;
+    expect(sidebar).toBeInTheDocument();
+    expect(within(sidebar).getByText('数学符号')).toBeInTheDocument();
+  });
+
+  it('keeps the sidebar to four non-overlapping modules', () => {
+    const { container } = render(<App />);
+    const modules = Array.from(container.querySelectorAll('.sidebar-switcher button')).map((node) => node.textContent?.trim());
+    expect(modules).toEqual(['文件', '公式', '符号', '宏']);
+    // 内置公式库已并入模板抽屉，不能在公式侧栏重复出现
+    expect(container.querySelector('.formula-catalog-list')).toBeNull();
   });
 
   it('multi-selects formulas with ctrl click and shows the batch bar', () => {
@@ -123,10 +193,31 @@ describe('workbench shell', () => {
     const tabs = container.querySelector('.ribbon-tabs') as HTMLElement;
 
     fireEvent.click(within(tabs).getByText('模板'));
-    expect(container.querySelector('.template-drawer')).toBeTruthy();
+    const drawer = container.querySelector('.template-drawer') as HTMLElement;
+    expect(drawer).toBeTruthy();
+    // 打开后焦点直接进入抽屉搜索框，键盘用户无需从功能区逐个 Tab
+    expect(document.activeElement).toBe(within(drawer).getByPlaceholderText('搜索模板'));
 
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(container.querySelector('.template-drawer')).toBeNull();
+  });
+
+  it('creates a new project through the in-app dialog instead of window.prompt', () => {
+    // 桌面版 Electron 不支持 window.prompt，新建流程必须走应用内对话框
+    const promptSpy = vi.spyOn(window, 'prompt');
+    const { container } = render(<App />);
+
+    fireEvent.click(screen.getByText('新建'));
+    const dialog = container.querySelector('.prompt-dialog') as HTMLElement;
+    expect(dialog).toBeTruthy();
+
+    fireEvent.change(within(dialog).getByLabelText('公式集名称'), { target: { value: '测试公式集' } });
+    fireEvent.click(within(dialog).getByText('创建'));
+
+    expect(promptSpy).not.toHaveBeenCalled();
+    expect(container.querySelector('.prompt-dialog')).toBeNull();
+    expect(screen.getByText(/已新建公式集：测试公式集/)).toBeInTheDocument();
+    promptSpy.mockRestore();
   });
 
   it('autosaves the project to local storage', async () => {

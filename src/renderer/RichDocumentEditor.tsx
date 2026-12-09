@@ -65,6 +65,8 @@ function FormulaNodeView({ node, editor, updateAttributes }: NodeViewProps) {
           onBlur={commit}
           onKeyDown={(event) => {
             event.stopPropagation();
+            // 组合输入时 Enter 用于上屏、Esc 用于取消候选，不能提交或退出编辑
+            if (event.nativeEvent.isComposing) return;
             if (event.key === 'Enter') { event.preventDefault(); commit(); }
             else if (event.key === 'Escape') cancel(event);
           }}
@@ -134,8 +136,9 @@ const EXTENSIONS = [
   Image.configure({ allowBase64: true })
 ];
 
-function commandButton(editor: ReturnType<typeof useEditor>, label: string, run: () => void, active = false, readOnly = false) {
-  return <button type="button" className={active ? 'active' : ''} disabled={!editor || readOnly} onClick={run}>{label}</button>;
+function commandButton(editor: ReturnType<typeof useEditor>, label: string, run: () => void, active = false, readOnly = false, toggle = true) {
+  // 撤销/重做不是开关按钮，不应带 aria-pressed；格式按钮则要暴露当前是否生效
+  return <button type="button" className={active ? 'active' : ''} aria-pressed={toggle ? active : undefined} disabled={!editor || readOnly} onClick={run}>{label}</button>;
 }
 
 export default function RichDocumentEditor({ id, html, readOnly, onChange }: Props) {
@@ -156,8 +159,8 @@ export default function RichDocumentEditor({ id, html, readOnly, onChange }: Pro
         {commandButton(editor, '标题', () => editor?.chain().focus().toggleHeading({ level: 1 }).run(), editor?.isActive('heading'), readOnly)}
         {commandButton(editor, '项目符号', () => editor?.chain().focus().toggleBulletList().run(), editor?.isActive('bulletList'), readOnly)}
         {commandButton(editor, '编号', () => editor?.chain().focus().toggleOrderedList().run(), editor?.isActive('orderedList'), readOnly)}
-        {commandButton(editor, '撤销', () => editor?.chain().focus().undo().run(), false, readOnly)}
-        {commandButton(editor, '重做', () => editor?.chain().focus().redo().run(), false, readOnly)}
+        {commandButton(editor, '撤销', () => editor?.chain().focus().undo().run(), false, readOnly, false)}
+        {commandButton(editor, '重做', () => editor?.chain().focus().redo().run(), false, readOnly, false)}
       </div>
       <EditorContent editor={editor} className="rich-editor-content" />
     </section>

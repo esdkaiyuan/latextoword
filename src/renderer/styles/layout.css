@@ -65,6 +65,8 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
+  /* 标题栏整体是拖动区域，浮层必须声明为可点击，否则点选项会拖动窗口 */
+  -webkit-app-region: no-drag;
 }
 .theme-popover-title { color: var(--text); font-size: var(--fs-md); font-weight: 650; }
 .theme-options { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin-top: 10px; }
@@ -198,7 +200,9 @@
 .workspace-splitter { position: absolute; z-index: var(--z-splitter); top: 0; bottom: 0; width: 9px; cursor: col-resize; -webkit-app-region: no-drag; }
 .workspace-splitter::before { position: absolute; top: 0; bottom: 0; left: 4px; width: 1px; background: transparent; content: ''; }
 .workspace-splitter:hover::before,
-.workspace.is-resizing .workspace-splitter::before { left: 3px; width: 2px; border-radius: 2px; background: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.workspace.is-resizing .workspace-splitter::before,
+.workspace-splitter:focus-visible::before { left: 3px; width: 2px; border-radius: 2px; background: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.workspace-splitter:focus-visible { outline: none; }
 .splitter-sidebar { left: calc(var(--sidebar-width) - 4px); }
 .splitter-editor { left: calc(var(--sidebar-width) + var(--editor-width) - 4px); }
 .splitter-editor.sidebar-hidden { left: calc(var(--editor-width) - 4px); }
@@ -210,11 +214,11 @@
 .splitter-horizontal { top: calc(var(--editor-height) - 4px); right: 0; bottom: auto; left: 0; width: auto; height: 9px; cursor: row-resize; }
 .workspace .splitter-horizontal::before { top: 4px; right: 0; bottom: auto; left: 0; width: auto; height: 1px; }
 .workspace .splitter-horizontal:hover::before,
+.workspace .splitter-horizontal:focus-visible::before,
 .workspace.is-resizing .splitter-horizontal::before { top: 3px; height: 2px; background: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
 
 .workspace .formula-collection-scroll,
 .workspace .sidebar-symbol-grid,
-.workspace .sidebar-template-list,
 .workspace .preview-stage { overflow-y: scroll; overflow-x: hidden; scrollbar-gutter: stable; }
 .workspace .preview-stage { overflow-x: auto; }
 

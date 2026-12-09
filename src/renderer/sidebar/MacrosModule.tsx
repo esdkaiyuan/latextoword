@@ -36,8 +36,20 @@ export function MacrosModule({ macros, macroName, macroBody, onMacroNameChange, 
         ))}
       </div>
       <div className="macro-editor">
-        <input placeholder="\R" value={macroName} onChange={(event) => onMacroNameChange(event.target.value)} aria-label="宏名称" />
-        <input placeholder="\mathbb{R}" value={macroBody} onChange={(event) => onMacroBodyChange(event.target.value)} aria-label="宏内容" />
+        <input
+          placeholder="\R"
+          value={macroName}
+          onChange={(event) => onMacroNameChange(event.target.value)}
+          onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); onAdd(); } }}
+          aria-label="宏名称"
+        />
+        <input
+          placeholder="\mathbb{R}"
+          value={macroBody}
+          onChange={(event) => onMacroBodyChange(event.target.value)}
+          onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); onAdd(); } }}
+          aria-label="宏内容"
+        />
         <Button appearance="primary" size="small" onClick={onAdd}>添加</Button>
       </div>
     </div>

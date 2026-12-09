@@ -16,7 +16,16 @@ export default function PdfDocumentEditor({ session, busy, onAnnotationsChange, 
   const [document, setDocument] = useState<PDFDocumentProxy | null>(null);
   const [pageNumber, setPageNumber] = useState(1);
   const [pageTexts, setPageTexts] = useState<Array<{ page: number; text: string }>>([]);
+  const [textIndexState, setTextIndexState] = useState<'loading' | 'ready' | 'failed'>('loading');
+  /** 页码输入框的临时值；回车/失焦后回到真实页码 */
+  const [pageDraft, setPageDraft] = useState('1');
   const [search, setSearch] = useState('');
+  /** 搜索框回车时跳到下一处匹配，记录上一次跳转的位置 */
+  const searchCursorRef = useRef(-1);
+
+  useEffect(() => {
+    searchCursorRef.current = -1;
+  }, [search]);
   const [tool, setTool] = useState<'select' | 'highlight' | 'note' | null>('select');
   const [selectedAnnotationId, setSelectedAnnotationId] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -41,9 +50,18 @@ export default function PdfDocumentEditor({ session, busy, onAnnotationsChange, 
 
   useEffect(() => {
     let cancelled = false;
-    void extractPdfText(session.originalBytes).then((result) => { if (!cancelled) setPageTexts(result.pages); }).catch(() => undefined);
+    setTextIndexState('loading');
+    void extractPdfText(session.originalBytes).then((result) => {
+      if (cancelled) return;
+      setPageTexts(result.pages);
+      setTextIndexState('ready');
+    }).catch(() => { if (!cancelled) setTextIndexState('failed'); });
     return () => { cancelled = true; };
   }, [session.id, session.originalBytes]);
+
+  useEffect(() => {
+    setPageDraft(String(pageNumber));
+  }, [pageNumber]);
 
   useEffect(() => {
     const container = pageScrollRef.current;
@@ -77,6 +95,8 @@ export default function PdfDocumentEditor({ session, busy, onAnnotationsChange, 
     if (!container) return;
     const handleWheel = (event: WheelEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.deltaY === 0) return;
+      // 对话框打开时滚轮属于对话框，不再缩放背后的 PDF
+      if (globalThis.document.querySelector('[aria-modal="true"]')) return;
       event.preventDefault();
       setFitToPage(false);
       setFitReady(true);
@@ -89,6 +109,8 @@ export default function PdfDocumentEditor({ session, busy, onAnnotationsChange, 
   useEffect(() => {
     const handleZoomShortcut = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+      // 批注输入对话框等模态浮层打开时，把缩放快捷键让给浮层
+      if (globalThis.document.querySelector('[aria-modal="true"]')) return;
       const target = event.target;
       if (target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
       const shortcut = getPdfZoomShortcut(event.key);
@@ -107,6 +129,32 @@ export default function PdfDocumentEditor({ session, busy, onAnnotationsChange, 
     window.addEventListener('keydown', handleZoomShortcut);
     return () => window.removeEventListener('keydown', handleZoomShortcut);
   }, []);
+
+  useEffect(() => {
+    const handleAnnotationKeys = (event: KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229) return;
+      if (globalThis.document.querySelector('[aria-modal="true"]')) return;
+      const target = event.target;
+      if (target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
+      if ((event.key === 'Delete' || event.key === 'Backspace') && selectedAnnotationId && !busy) {
+        event.preventDefault();
+        removeSelectedAnnotation();
+        return;
+      }
+      // Esc 先取消选中批注，再退出绘制工具，逐层回到选择状态
+      if (event.key === 'Escape') {
+        if (selectedAnnotationId) {
+          event.preventDefault();
+          setSelectedAnnotationId(null);
+        } else if (tool !== 'select') {
+          event.preventDefault();
+          setTool('select');
+        }
+      }
+    };
+    window.addEventListener('keydown', handleAnnotationKeys);
+    return () => window.removeEventListener('keydown', handleAnnotationKeys);
+  }, [selectedAnnotationId, busy, tool, session.annotations]);
 
   const matches = useMemo(() => {
     const needle = search.trim().toLocaleLowerCase();
@@ -129,14 +177,27 @@ export default function PdfDocumentEditor({ session, busy, onAnnotationsChange, 
     setSelectedAnnotationId(null);
   }
 
-  function movePage(offset: number) {
+  function movePageTo(target: number) {
+    const total = document?.numPages ?? 1;
+    const next = Math.max(1, Math.min(total, Math.round(target)));
+    if (next === pageNumber) {
+      setPageDraft(String(pageNumber));
+      return;
+    }
     if (fitToPage) setFitReady(false);
-    setPageNumber((current) => Math.max(1, Math.min(document?.numPages ?? 1, current + offset)));
+    setPageNumber(next);
+  }
+
+  function movePage(offset: number) {
+    movePageTo(pageNumber + offset);
   }
 
   function navigateToSearchResult(index: number) {
     const match = matches[index];
-    if (match) setPageNumber(match.page);
+    if (match) {
+      movePageTo(match.page);
+      searchCursorRef.current = index;
+    }
   }
 
   function changeZoom(delta: number) {
@@ -148,9 +209,29 @@ export default function PdfDocumentEditor({ session, busy, onAnnotationsChange, 
   return (
     <section className="pdf-document-editor" aria-label="PDF 文档工作区">
       <div className="pdf-toolbar">
-        <div className="pdf-tools"><button disabled={busy} className={tool === 'select' ? 'active' : ''} onClick={() => setTool('select')}>选择/移动</button><button disabled={busy} className={tool === 'highlight' ? 'active' : ''} onClick={() => setTool('highlight')}>拖拽高亮</button><button disabled={busy} className={tool === 'note' ? 'active' : ''} onClick={() => setTool('note')}>添加批注</button><button disabled={busy || !selectedAnnotationId} onClick={removeSelectedAnnotation}>删除选中批注</button><button disabled={busy} onClick={onOcrCopy}>OCR 转可编辑副本</button></div>
-        <div className="pdf-search"><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="搜索 PDF 文本" aria-label="搜索 PDF 文本" /><span>{matches.length} 页匹配</span></div>
-        <div className="pdf-page-nav"><button title="Ctrl+0" onClick={() => { setFitReady(false); setFitToPage(true); setFitRequest((current) => current + 1); }}>适合页面</button><button title="Ctrl+-" onClick={() => changeZoom(-0.2)} aria-label="缩小 PDF">−</button><span title="Ctrl+滚轮缩放">{Math.round(zoom * 100)}%</span><button title="Ctrl++" onClick={() => changeZoom(0.2)} aria-label="放大 PDF">+</button><button disabled={!document || pageNumber <= 1} onClick={() => movePage(-1)}>上一页</button><span>{pageNumber} / {document?.numPages ?? '—'}</span><button disabled={!document || pageNumber >= (document?.numPages ?? 0)} onClick={() => movePage(1)}>下一页</button></div>
+        <div className="pdf-tools"><button disabled={busy} className={tool === 'select' ? 'active' : ''} aria-pressed={tool === 'select'} onClick={() => setTool('select')}>选择/移动</button><button disabled={busy} className={tool === 'highlight' ? 'active' : ''} aria-pressed={tool === 'highlight'} onClick={() => setTool('highlight')}>拖拽高亮</button><button disabled={busy} className={tool === 'note' ? 'active' : ''} aria-pressed={tool === 'note'} onClick={() => setTool('note')}>添加批注</button><button disabled={busy || !selectedAnnotationId} onClick={removeSelectedAnnotation}>删除选中批注</button><button disabled={busy} onClick={onOcrCopy}>OCR 转可编辑副本</button></div>
+        <div className="pdf-search"><input value={search} onChange={(event) => setSearch(event.target.value)} onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === 'Enter' && matches.length) {
+            event.preventDefault();
+            navigateToSearchResult((searchCursorRef.current + 1) % matches.length);
+            return;
+          }
+          if (event.key === 'Escape' && search) { event.preventDefault(); event.stopPropagation(); setSearch(''); }
+        }} placeholder="搜索 PDF 文本" aria-label="搜索 PDF 文本" /><span>{textIndexState === 'loading' ? '正在索引…' : textIndexState === 'failed' ? '索引失败' : `${matches.length} 页匹配`}</span></div>
+        <div className="pdf-page-nav"><button title="Ctrl+0" onClick={() => { setFitReady(false); setFitToPage(true); setFitRequest((current) => current + 1); }}>适合页面</button><button title="Ctrl+-" onClick={() => changeZoom(-0.2)} aria-label="缩小 PDF">−</button><span title="Ctrl+滚轮缩放">{Math.round(zoom * 100)}%</span><button title="Ctrl++" onClick={() => changeZoom(0.2)} aria-label="放大 PDF">+</button><button disabled={!document || pageNumber <= 1} onClick={() => movePage(-1)}>上一页</button><span className="pdf-page-input">{document ? <input value={pageDraft} inputMode="numeric" aria-label="跳到页码" onChange={(event) => setPageDraft(event.target.value.replace(/[^\d]/g, ''))} onBlur={() => setPageDraft(String(pageNumber))} onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            if (pageDraft) movePageTo(Number(pageDraft));
+            else setPageDraft(String(pageNumber));
+            event.currentTarget.blur();
+          } else if (event.key === 'Escape') {
+            event.preventDefault();
+            setPageDraft(String(pageNumber));
+            event.currentTarget.blur();
+          }
+        }} /> : '—'} / {document?.numPages ?? '—'}</span><button disabled={!document || pageNumber >= (document?.numPages ?? 0)} onClick={() => movePage(1)}>下一页</button></div>
       </div>
       {matches.length > 0 && <div className="pdf-search-results">{matches.slice(0, 12).map((match, index) => <button key={match.page} onClick={() => navigateToSearchResult(index)}>第 {match.page} 页：{match.text.slice(0, 90)}</button>)}</div>}
       {error ? <NoticeBar tone="danger">{error}</NoticeBar> : null}

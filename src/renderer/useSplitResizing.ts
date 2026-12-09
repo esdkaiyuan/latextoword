@@ -30,6 +30,8 @@ export type SplitResizing = {
   isResizing: boolean;
   /** sidebarVisible=false 用于没有侧栏的整文档工作区，编辑区宽度不再扣掉侧栏占比 */
   beginResize: (handle: ResizeHandle, options?: { sidebarVisible?: boolean }) => void;
+  /** 键盘调整分隔条：delta 为比例增量，正值向右/向下 */
+  resizeBy: (handle: ResizeHandle, delta: number, options?: { sidebarVisible?: boolean }) => void;
   workspaceRef: React.RefObject<HTMLElement | null>;
 };
 
@@ -43,6 +45,23 @@ export function useSplitResizing(mode: SplitMode = 'formulas'): SplitResizing {
     setSidebarVisible(options?.sidebarVisible ?? true);
     setResizing(handle);
   }, []);
+
+  const resizeBy = useCallback((handle: ResizeHandle, delta: number, options?: { sidebarVisible?: boolean }) => {
+    const sidebarIsVisible = options?.sidebarVisible ?? sidebarVisible;
+    setRatiosByMode((all) => {
+      const current = all[mode];
+      if (handle === 'height') {
+        return { ...all, [mode]: { ...current, vertical: Math.max(0.2, Math.min(0.8, current.vertical + delta)) } };
+      }
+      if (handle === 'sidebar') {
+        const maxSidebar = Math.max(0.12, 1 - current.editor - 0.28);
+        return { ...all, [mode]: { ...current, sidebar: Math.max(0.12, Math.min(maxSidebar, current.sidebar + delta)) } };
+      }
+      const sidebar = sidebarIsVisible ? current.sidebar : 0;
+      const maxEditor = Math.max(0.28, 1 - sidebar - 0.3);
+      return { ...all, [mode]: { ...current, editor: Math.max(0.28, Math.min(maxEditor, current.editor + delta)) } };
+    });
+  }, [mode, sidebarVisible]);
 
   useEffect(() => {
     if (!resizing) return;
@@ -69,13 +88,18 @@ export function useSplitResizing(mode: SplitMode = 'formulas'): SplitResizing {
     const onPointerUp = () => setResizing(null);
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp, { once: true });
-    document.body.style.cursor = 'col-resize';
+    // 指针被系统取消或窗口失焦时不会再有 pointerup，必须同样结束拖拽
+    window.addEventListener('pointercancel', onPointerUp, { once: true });
+    window.addEventListener('blur', onPointerUp);
+    document.body.style.cursor = resizing === 'height' ? 'row-resize' : 'col-resize';
     document.body.style.userSelect = 'none';
     return () => {
       window.removeEventListener('pointermove', onPointerMove);
       // { once: true } 只保证触发后自我移除；若拖拽期间 resizing 被重置或组件卸载，
       // 监听器会残留并在之后任意一次 pointerup 中写入过期状态，必须显式移除
       window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
+      window.removeEventListener('blur', onPointerUp);
       document.body.style.cursor = '';
       document.body.style.userSelect = '';
     };
@@ -86,7 +110,7 @@ export function useSplitResizing(mode: SplitMode = 'formulas'): SplitResizing {
   return {
     splitRatios, splitVertical: vertical,
     resizing, isResizing: resizing !== null,
-    beginResize,
+    beginResize, resizeBy,
     workspaceRef
   };
 }

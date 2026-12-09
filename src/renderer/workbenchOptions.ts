@@ -39,7 +39,7 @@ export type ThemeId = typeof THEMES[number]['id'];
 
 export const RIBBON_TABS = ['start', 'insert', 'templates', 'export', 'view'] as const;
 export const LAYOUT_MODES = ['split', 'editor', 'preview'] as const;
-export const SIDEBAR_MODULES = ['files', 'formulas', 'symbols', 'templates', 'modeling', 'macros'] as const;
+export const SIDEBAR_MODULES = ['files', 'formulas', 'symbols', 'macros'] as const;
 export const WORKSPACE_MODES = ['formulas', 'documents'] as const;
 
 export type RibbonTab = typeof RIBBON_TABS[number];

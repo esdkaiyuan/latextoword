@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { PageViewport, PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
 import { TextLayerBuilder } from 'pdfjs-dist/web/pdf_viewer.mjs';
 import { moveNormalizedRect, normalizedRectToPdfViewport, type NormalizedRect, type PdfAnnotation, type PdfRect } from '../domain/pdfAnnotations';
+import PromptDialog from './components/PromptDialog';
 import 'pdfjs-dist/web/pdf_viewer.css';
 
 type Props = { document: PDFDocumentProxy; pageNumber: number; scale: number; annotations: PdfAnnotation[]; selectedId: string | null; tool: 'select' | 'highlight' | 'note' | null; onAdd: (annotation: PdfAnnotation) => void; onMove: (id: string, rect: NormalizedRect, pdfRect?: PdfRect) => void; onSelect: (id: string) => void; onRenderError: (message: string) => void };
@@ -27,6 +28,8 @@ export default function PdfPageCanvas({ document, pageNumber, scale, annotations
   const [pageSize, setPageSize] = useState<{ width: number; height: number } | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
   const dragRef = useRef<Drag | null>(null);
+  /** 拖出批注区域后先记录位置，等内容对话框确认再真正写入 */
+  const [noteTarget, setNoteTarget] = useState<{ rect: NormalizedRect; pdfRect?: PdfRect } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -84,6 +87,12 @@ export default function PdfPageCanvas({ document, pageNumber, scale, annotations
     setDrag(next);
   }
 
+  /** 系统手势或触控中断时放弃当前拖拽，否则预览框会一直停在页面上 */
+  function cancelDrag() {
+    dragRef.current = null;
+    setDrag(null);
+  }
+
   function finishDrag(event: React.PointerEvent<HTMLDivElement>) {
     if (!dragRef.current || !tool) return;
     const finished = { ...dragRef.current, end: pagePoint(event) };
@@ -96,10 +105,7 @@ export default function PdfPageCanvas({ document, pageNumber, scale, annotations
       return;
     }
     if (tool === 'highlight') onAdd({ id: crypto.randomUUID(), page: pageNumber - 1, kind: 'highlight', rect, pdfRect });
-    if (tool === 'note') {
-      const text = window.prompt('批注内容')?.trim();
-      if (text) onAdd({ id: crypto.randomUUID(), page: pageNumber - 1, kind: 'note', rect, pdfRect, text });
-    }
+    if (tool === 'note') setNoteTarget({ rect, pdfRect });
     dragRef.current = null;
     setDrag(null);
   }
@@ -107,7 +113,8 @@ export default function PdfPageCanvas({ document, pageNumber, scale, annotations
   const dragPreview = drag ? dragRect(drag) : null;
 
   return (
-    <div className="pdf-page-frame" style={{ width: pageSize?.width ?? '100%', aspectRatio: pageSize ? `${pageSize.width} / ${pageSize.height}` : 1.42 }} onPointerDown={startDrag} onPointerMove={moveDrag} onPointerUp={finishDrag}>
+    <>
+    <div className="pdf-page-frame" style={{ width: pageSize?.width ?? '100%', aspectRatio: pageSize ? `${pageSize.width} / ${pageSize.height}` : 1.42 }} onPointerDown={startDrag} onPointerMove={moveDrag} onPointerUp={finishDrag} onPointerCancel={cancelDrag}>
       <canvas ref={canvasRef} className="pdf-page-canvas" aria-label={`PDF 第 ${pageNumber} 页`} />
       <div ref={textLayerRef} className="pdf-text-layer" />
       <div className={`pdf-annotation-layer ${tool === 'select' ? 'is-selecting' : tool ? 'is-drawing' : ''}`}>
@@ -115,5 +122,19 @@ export default function PdfPageCanvas({ document, pageNumber, scale, annotations
         {dragPreview && <div className="pdf-mark pdf-mark-preview" style={{ left: `${dragPreview.x * 100}%`, top: `${dragPreview.y * 100}%`, width: `${dragPreview.width * 100}%`, height: `${Math.max(dragPreview.height, 0.025) * 100}%` }} />}
       </div>
     </div>
+    {noteTarget && (
+      <PromptDialog
+        title="添加批注"
+        description="批注会随 PDF 一起保存，可在工具栏删除选中批注。"
+        fields={[{ key: 'text', label: '批注内容', multiline: true, required: true, placeholder: '输入批注内容' }]}
+        confirmLabel="添加批注"
+        onCancel={() => setNoteTarget(null)}
+        onConfirm={(values) => {
+          onAdd({ id: crypto.randomUUID(), page: pageNumber - 1, kind: 'note', rect: noteTarget.rect, pdfRect: noteTarget.pdfRect, text: values.text });
+          setNoteTarget(null);
+        }}
+      />
+    )}
+    </>
   );
 }

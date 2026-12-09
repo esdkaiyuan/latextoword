@@ -1,23 +1,22 @@
 /**
  * 公式列表侧栏模块。
  *
- * 包含项目公式列表（含多选批量操作与拖拽排序）、批量操作栏与内置公式库。
+ * 只负责当前项目的公式列表：搜索、多选批量操作与拖拽排序。
+ * 公式模板统一放在模板抽屉，避免两处重复。
  */
 
+import { useEffect, useRef } from 'react';
 import { Button } from '@fluentui/react-components';
 import { Copy, Download, Plus, Trash2, WandSparkles } from 'lucide-react';
 import PanelHeader from '../components/PanelHeader';
 import SearchField from '../components/SearchField';
 import EmptyState from '../components/EmptyState';
-import { BUILT_IN_TEMPLATES, type TemplateItem } from '../../domain/templates';
 import type { FormulaItem } from '../../domain/project';
 
 export type FormulaListModuleProps = {
   formulas: FormulaItem[];
   /** 搜索命中的项目公式 */
   visibleFormulas: FormulaItem[];
-  /** 搜索命中的内置公式库条目 */
-  visibleCatalog: TemplateItem[];
   selectedId: string;
   batchIds: string[];
   search: string;
@@ -34,22 +33,33 @@ export type FormulaListModuleProps = {
   onExportBatch: () => void;
   onApplyStyleToBatch: () => void;
   onRemoveBatch: () => void;
-  onInsertTemplate: (latex: string, name: string) => void;
-  renderSymbol: (latex: string) => string;
 };
 
 export function FormulaListModule(props: FormulaListModuleProps) {
   const {
-    formulas, visibleFormulas, visibleCatalog, selectedId, batchIds, search,
+    formulas, visibleFormulas, selectedId, batchIds, search,
     onSearchChange, onSelect, onToggleBatch, onAddFormula, onDragStart, onDragEnd, onReorder,
-    onClearBatch, onCopyBatch, onExportBatch, onApplyStyleToBatch, onRemoveBatch,
-    onInsertTemplate, renderSymbol
+    onClearBatch, onCopyBatch, onExportBatch, onApplyStyleToBatch, onRemoveBatch
   } = props;
+
+  const listRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  // 搜索条件变化后先回到顶部，否则结果变少时会停在一片空白上
+  useEffect(() => {
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+  }, [search]);
+
+  // 从命令面板或状态栏切换公式时，让选中项滚回可视区
+  useEffect(() => {
+    const node = listRef.current?.querySelector<HTMLElement>(`[data-formula-id="${selectedId}"]`);
+    if (typeof node?.scrollIntoView === 'function') node.scrollIntoView({ block: 'nearest' });
+  }, [selectedId, search]);
 
   return (
     <div className="formula-module">
-      <PanelHeader variant="sidebar" title="公式集合" actions={<Button appearance="subtle" size="small" icon={<Plus size={15} />} onClick={onAddFormula} />} />
-      <SearchField value={search} onChange={onSearchChange} placeholder="搜索公式、分类或 LaTeX" />
+      <PanelHeader variant="sidebar" title="公式集合" actions={<Button appearance="subtle" size="small" icon={<Plus size={15} />} onClick={onAddFormula} title="新建公式" aria-label="新建公式" />} />
+      <SearchField value={search} onChange={onSearchChange} placeholder="搜索公式名称或 LaTeX" />
       {batchIds.length > 0 && (
         <div className="batch-bar">
           <span className="batch-count">已选 {batchIds.length} 条</span>
@@ -62,21 +72,30 @@ export function FormulaListModule(props: FormulaListModuleProps) {
           </div>
         </div>
       )}
-      <div className="formula-collection-scroll">
+      <div className="formula-collection-scroll" ref={scrollRef}>
         <div className="collection-section-title">当前项目 · {formulas.length}</div>
-        <div className="formula-list project-formula-list">
+        <div className="formula-list project-formula-list" ref={listRef}>
           {visibleFormulas.length === 0 && <EmptyState compact description={search ? '没有匹配的公式' : '项目里还没有公式'} />}
           {visibleFormulas.map((formula) => (
             <button
               key={formula.id}
+              data-formula-id={formula.id}
               className={`formula-item ${formula.id === selectedId ? 'selected' : ''} ${batchIds.includes(formula.id) ? 'batch-selected' : ''}`}
               onClick={(event) => { if (event.ctrlKey || event.metaKey) onToggleBatch(formula.id); else onSelect(formula.id); }}
               title="拖拽可调整顺序，Ctrl/⌘ + 点击可多选"
               draggable
-              onDragStart={() => onDragStart(formula.id)}
+              onDragStart={(event) => {
+                // jsdom 的合成事件没有 dataTransfer，判空以避免测试环境抛错
+                event.dataTransfer?.setData('text/plain', formula.id);
+                if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+                onDragStart(formula.id);
+              }}
               onDragEnd={onDragEnd}
-              onDragOver={(event) => event.preventDefault()}
-              onDrop={() => onReorder(formula.id)}
+              onDragOver={(event) => {
+                event.preventDefault();
+                if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+              }}
+              onDrop={(event) => { event.preventDefault(); onReorder(formula.id); }}
             >
               <div className="formula-item-title">{formula.name}</div>
               <div className="formula-item-preview">{formula.latex}</div>
@@ -84,19 +103,6 @@ export function FormulaListModule(props: FormulaListModuleProps) {
             </button>
           ))}
         </div>
-        <div className="collection-section-title builtin-title">内置公式库 · {visibleCatalog.length}</div>
-        <div className="formula-catalog-list">
-          {visibleCatalog.length === 0 && <EmptyState compact description="内置公式库中没有匹配项" />}
-          {visibleCatalog.map((template) => (
-            <button key={template.id} className="formula-catalog-item" onClick={() => onInsertTemplate(template.latex, template.name)}>
-              <span className="catalog-preview" dangerouslySetInnerHTML={{ __html: renderSymbol(template.latex) }} />
-              <span className="catalog-info"><strong>{template.name}</strong><small>{template.category}</small></span>
-            </button>
-          ))}
-        </div>
-      </div>
-      <div className="sidebar-footer">
-        <span>{formulas.length} 条公式 · {BUILT_IN_TEMPLATES.length} 条内置</span>
       </div>
     </div>
   );

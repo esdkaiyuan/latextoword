@@ -27,7 +27,6 @@ export type FilesModuleProps = {
   onImportModeChange: (mode: ImportMode) => void;
   onOpenOcrSettings: () => void;
   onOpenRecentProject: (filePath: string) => void;
-  onShowFormulas: () => void;
 };
 
 /** 从路径取文件名，兼容 Windows 与 POSIX 分隔符 */
@@ -39,20 +38,28 @@ export function FilesModule(props: FilesModuleProps) {
   const {
     projectTitle, formulaCount, importMode, recentProjects, onlineAvailable,
     onCreateProject, onOpenProject, onOpenFile, onSaveProject, onImportFiles, onImportFolder,
-    onOpenViewer, onImportModeChange, onOpenOcrSettings, onOpenRecentProject, onShowFormulas
+    onOpenViewer, onImportModeChange, onOpenOcrSettings, onOpenRecentProject
   } = props;
 
   return (
     <div className="file-module">
-      <PanelHeader variant="sidebar" title="文件" />
+      <PanelHeader
+        variant="sidebar"
+        title="文件"
+        meta={`${projectTitle} · ${formulaCount} 条`}
+        actions={<Button appearance="subtle" size="small" icon={<Eye size={15} />} onClick={onOpenViewer} title="查看文件" aria-label="查看文件" />}
+      />
+      <div className="recent-heading">项目</div>
       <div className="file-actions">
         <Button appearance="subtle" icon={<FilePlus2 size={16} />} onClick={onCreateProject}>新建项目</Button>
         <Button appearance="subtle" icon={<FolderOpen size={16} />} onClick={onOpenProject}>打开项目</Button>
-        <Button appearance="subtle" icon={<FileText size={16} />} onClick={onOpenFile}>打开文件</Button>
         <Button appearance="subtle" icon={<Download size={16} />} onClick={onSaveProject}>保存项目</Button>
-        <Button appearance="subtle" icon={<Upload size={16} />} onClick={onImportFiles}>批量导入</Button>
+        <Button appearance="subtle" icon={<FileText size={16} />} onClick={onOpenFile} title="解析文件并直接载入当前公式集">打开文件</Button>
+      </div>
+      <div className="recent-heading">导入</div>
+      <div className="file-actions">
+        <Button appearance="subtle" icon={<Upload size={16} />} onClick={onImportFiles} title="解析后逐条复核再导入">批量导入</Button>
         <Button appearance="subtle" icon={<FolderInput size={16} />} onClick={onImportFolder}>导入文件夹</Button>
-        <Button appearance="subtle" icon={<Eye size={16} />} onClick={onOpenViewer}>查看文件</Button>
       </div>
       <div className="import-mode-row">
         <span>识别模式</span>
@@ -68,10 +75,6 @@ export function FilesModule(props: FilesModuleProps) {
         </Dropdown>
         <Button size="small" appearance="subtle" onClick={onOpenOcrSettings}>设置</Button>
       </div>
-      <div className="recent-heading">当前项目</div>
-      <button className="recent-project selected" onClick={onShowFormulas}>
-        <FileText size={15} /><span><strong>{projectTitle}</strong><small>{formulaCount} 条公式</small></span>
-      </button>
       {recentProjects.length > 0 && (
         <>
           <div className="recent-heading">最近项目</div>
@@ -84,7 +87,7 @@ export function FilesModule(props: FilesModuleProps) {
           </div>
         </>
       )}
-      <div className="file-tip">支持文本、Office、OpenDocument、EPUB、PDF 和常见图片；扫描页及图片公式可用本地或联网 OCR。</div>
+      <div className="file-tip">支持文本、Office、PDF、图片与 OCR 识别。</div>
     </div>
   );
 }

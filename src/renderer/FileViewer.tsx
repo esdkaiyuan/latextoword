@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@fluentui/react-components';
 import { ChevronLeft, ChevronRight, ClipboardCopy, ExternalLink, FolderOpen, Sigma, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { canImportFormulas, fileKindForName, formatFileSize } from '../domain/fileView';
 import EmptyState from './components/EmptyState';
+import { useFocusTrap } from './useFocusTrap';
 
 export type ViewerFile = {
   path: string;
@@ -41,8 +42,31 @@ export default function FileViewer({ files, index, onIndexChange, onClose, onImp
   const file = files[index];
   const kind = fileKindForName(file.name);
   const [zoom, setZoom] = useState(1);
+  const viewerRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(viewerRef);
 
   useEffect(() => setZoom(1), [index]);
+
+  // 模态打开后把焦点移入，并支持左右方向键在多文件之间切换
+  useEffect(() => {
+    viewerRef.current?.focus();
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing || files.length < 2) return;
+      // 若文件查看器之上又打开了导入复核，方向键不应在背景里切换文件
+      if (document.querySelector('.import-review-backdrop')) return;
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+      const target = event.target;
+      if (target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
+      event.preventDefault();
+      if (event.key === 'ArrowLeft' && index > 0) onIndexChange(index - 1);
+      if (event.key === 'ArrowRight' && index < files.length - 1) onIndexChange(index + 1);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [files.length, index, onIndexChange]);
 
   const importable = canImportFormulas(kind) && file.encoding !== 'binary' && file.encoding !== 'too-large';
   // PDF / 办公文档以 base64 传输，没有可复制的文本全文；只在文本预览下提供复制。
@@ -65,8 +89,8 @@ export default function FileViewer({ files, index, onIndexChange, onClose, onImp
   }
 
   return (
-    <div className="viewer-backdrop" role="dialog" aria-label="文件查看器" onMouseDown={onClose}>
-      <div className="viewer" onMouseDown={(event) => event.stopPropagation()}>
+    <div className="viewer-backdrop" role="dialog" aria-modal="true" aria-label="文件查看器" onMouseDown={onClose}>
+      <div className="viewer" ref={viewerRef} tabIndex={-1} onMouseDown={(event) => event.stopPropagation()}>
         <div className="viewer-header">
           <span className="viewer-kind">{KIND_LABEL[kind] ?? '文件'}</span>
           <span className="viewer-name" title={file.path}>{file.name}</span>
